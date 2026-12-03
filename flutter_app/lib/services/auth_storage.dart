@@ -11,7 +11,7 @@ class AuthStorage {
 
   static const defaultApiUrl = String.fromEnvironment(
     'TRIPCHIT_API_URL',
-    defaultValue: 'https://tripchit-api.smventuretech.workers.dev',
+    defaultValue: 'https://tripchit-api.sanumpzha.workers.dev',
   );
 
   Future<void> saveSession(String token, AppUser user) async {

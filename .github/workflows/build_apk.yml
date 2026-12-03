@@ -11,7 +11,7 @@ on:
       api_url:
         description: 'Cloudflare Worker API URL'
         required: false
-        default: 'https://tripchit-api.smventuretech.workers.dev'
+        default: 'https://tripchit-api.sanumpzha.workers.dev'
 
 jobs:
   build-apk:
@@ -54,7 +54,7 @@ jobs:
 
       - name: Build Release APK
         env:
-          TRIPCHIT_API_URL: ${{ github.event.inputs.api_url || vars.TRIPCHIT_API_URL || 'https://tripchit-api.smventuretech.workers.dev' }}
+          TRIPCHIT_API_URL: ${{ github.event.inputs.api_url || vars.TRIPCHIT_API_URL || 'https://tripchit-api.sanumpzha.workers.dev' }}
         run: |
           flutter build apk --release --dart-define=TRIPCHIT_API_URL="$TRIPCHIT_API_URL"
 
