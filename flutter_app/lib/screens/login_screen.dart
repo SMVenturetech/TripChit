@@ -100,23 +100,25 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             color: p.emeraldOn, size: 26),
                       ),
                       const SizedBox(width: 12),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'TripChit',
-                            style: TextStyle(
-                              color: p.ink,
-                              fontSize: 26,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.5,
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'TripChit',
+                              style: TextStyle(
+                                color: p.ink,
+                                fontSize: 26,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.5,
+                              ),
                             ),
-                          ),
-                          Text(
-                            'Squad Travel Pot & Chit Tracker',
-                            style: TextStyle(color: p.muted, fontSize: 13),
-                          ),
-                        ],
+                            Text(
+                              'Squad Travel Pot & Chit Tracker',
+                              style: TextStyle(color: p.muted, fontSize: 13),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
