@@ -33,6 +33,13 @@ authRoutes.post('/request-otp', async (c) => {
   });
 
   const allowEcho = c.env.ALLOW_DEV_OTP_ECHO === 'true';
+  if (!emailResult.sent && !allowEcho) {
+    return c.json(
+      { error: `Failed to send verification email: ${emailResult.error ?? 'Resend error'}` },
+      502,
+    );
+  }
+
   return c.json({
     ok: true,
     emailSent: emailResult.sent,

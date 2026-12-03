@@ -17,7 +17,7 @@
   },
   "vars": {
     "APP_NAME": "TripChit",
-    "FROM_EMAIL": "TripChit <otp@smventuretech.com>",
+    "FROM_EMAIL": "TripChit <noreply@mail.smventuretech.com>",
     "DEALS_SOURCE_URL": "https://smventuretech.com/trip-deals",
     "ALLOW_DEV_OTP_ECHO": "false"
   },
