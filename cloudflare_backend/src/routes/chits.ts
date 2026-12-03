@@ -59,7 +59,7 @@ async function ensureUserAndAddMember(
       .run();
   }
 
-  return target;
+  return { userId: target.id, email: target.email };
 }
 
 chitRoutes.get('/', async (c) => {
@@ -268,7 +268,8 @@ chitRoutes.post('/:id/members', async (c) => {
 
 chitRoutes.post('/join', async (c) => {
   const user = c.get('user');
-  const body = await c.req.json<{ inviteCode?: string }>().catch(() => ({}));
+  type JoinBody = { inviteCode?: string };
+  const body = await c.req.json<JoinBody>().catch((): JoinBody => ({}));
   const inviteCode = (body.inviteCode ?? '').trim().toUpperCase();
   if (!inviteCode) {
     return c.json({ error: 'Invite code is required' }, 400);
@@ -582,14 +583,13 @@ chitRoutes.post('/:id/lock-plan', async (c) => {
   if (!chit) return c.json({ error: 'TripChit not found' }, 404);
   if (chit.plan_locked === 1) return c.json({ ok: true, alreadyLocked: true });
 
-  const body = await c.req
-    .json<{
-      plannedMembers?: number;
-      totalMonths?: number;
-      monthlyAmount?: number;
-      startYearMonth?: string;
-    }>()
-    .catch(() => ({}));
+  type LockPlanBody = {
+    plannedMembers?: number;
+    totalMonths?: number;
+    monthlyAmount?: number;
+    startYearMonth?: string;
+  };
+  const body = await c.req.json<LockPlanBody>().catch((): LockPlanBody => ({}));
 
   await c.env.DB.prepare(
     `UPDATE chits SET

@@ -9,7 +9,8 @@ export const authRoutes = new Hono<{ Bindings: AppBindings; Variables: AppVariab
 const AVATAR_PALETTE = ['#10B981', '#0EA5E9', '#8B5CF6', '#F59E0B', '#EC4899', '#14B8A6'];
 
 authRoutes.post('/request-otp', async (c) => {
-  const body = await c.req.json<{ email?: string; name?: string }>().catch(() => ({}));
+  type ReqOtpBody = { email?: string; name?: string };
+  const body = await c.req.json<ReqOtpBody>().catch((): ReqOtpBody => ({}));
   const email = (body.email ?? '').trim().toLowerCase();
   if (!email || !email.includes('@')) {
     return c.json({ error: 'Valid email address is required' }, 400);
@@ -41,9 +42,8 @@ authRoutes.post('/request-otp', async (c) => {
 });
 
 authRoutes.post('/verify-otp', async (c) => {
-  const body = await c.req
-    .json<{ email?: string; otp?: string; name?: string; phone?: string }>()
-    .catch(() => ({}));
+  type VerifyOtpBody = { email?: string; otp?: string; name?: string; phone?: string };
+  const body = await c.req.json<VerifyOtpBody>().catch((): VerifyOtpBody => ({}));
   const email = (body.email ?? '').trim().toLowerCase();
   const otp = (body.otp ?? '').trim();
 
@@ -110,9 +110,8 @@ authRoutes.get('/me', requireAuth, async (c) => {
 
 authRoutes.patch('/me', requireAuth, async (c) => {
   const user = c.get('user');
-  const body = await c.req
-    .json<{ name?: string; phone?: string; upiId?: string }>()
-    .catch(() => ({}));
+  type UpdateMeBody = { name?: string; phone?: string; upiId?: string };
+  const body = await c.req.json<UpdateMeBody>().catch((): UpdateMeBody => ({}));
   const name = body.name?.trim() || user.name;
   const phone = body.phone !== undefined ? body.phone.trim() : user.phone;
   const upiId = body.upiId !== undefined ? body.upiId.trim() : user.upi_id;
@@ -126,7 +125,8 @@ authRoutes.patch('/me', requireAuth, async (c) => {
 
 authRoutes.post('/device-token', requireAuth, async (c) => {
   const user = c.get('user');
-  const body = await c.req.json<{ token?: string; platform?: string }>().catch(() => ({}));
+  type DeviceTokenBody = { token?: string; platform?: string };
+  const body = await c.req.json<DeviceTokenBody>().catch((): DeviceTokenBody => ({}));
   const token = (body.token ?? '').trim();
   const platform = (body.platform ?? 'android').trim();
   if (!token) {
