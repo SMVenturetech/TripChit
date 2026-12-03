@@ -41,7 +41,7 @@ jobs:
         run: |
           if [ ! -f android/gradlew ]; then
             flutter create . --platforms=android --org com.smventure.tripchit --project-name tripchit
-            git checkout -- android/app/src/main/AndroidManifest.xml || true
+            git checkout -- android/app/src/main/AndroidManifest.xml test/widget_test.dart || true
           fi
 
       - name: Install dependencies
