@@ -25,7 +25,7 @@
     {
       "binding": "DB",
       "database_name": "tripchit-db",
-      "database_id": "REPLACE_WITH_D1_DATABASE_ID"
+      "database_id": "ada069db-3a4d-4d86-9a1d-c59d6b1b8c78"
     }
   ],
   "triggers": {
