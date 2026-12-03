@@ -1,14 +1,48 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tripchit/main.dart';
+import 'package:tripchit/models/user.dart';
+import 'package:tripchit/services/auth_storage.dart';
+import 'package:tripchit/state/theme_provider.dart';
+
+class _FakeAuthStorage implements AuthStorage {
+  @override
+  Future<void> clearSession() async {}
+
+  @override
+  Future<String> loadBaseUrl() async => AuthStorage.defaultApiUrl;
+
+  @override
+  Future<({String? token, AppUser? user})> loadSession() async =>
+      (token: null, user: null);
+
+  @override
+  Future<ThemeMode> loadThemeMode() async => ThemeMode.light;
+
+  @override
+  Future<void> saveBaseUrl(String url) async {}
+
+  @override
+  Future<void> saveSession(String token, AppUser user) async {}
+
+  @override
+  Future<void> saveThemeMode(ThemeMode mode) async {}
+}
 
 void main() {
   testWidgets('TripChitApp renders login screen when unauthenticated',
       (WidgetTester tester) async {
-    SharedPreferences.setMockInitialValues({});
-    await tester.pumpWidget(const ProviderScope(child: TripChitApp()));
-    await tester.pumpAndSettle();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authStorageProvider.overrideWithValue(_FakeAuthStorage()),
+        ],
+        child: const TripChitApp(),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump();
 
     expect(find.text('TripChit'), findsOneWidget);
     expect(find.text('Send OTP'), findsOneWidget);
