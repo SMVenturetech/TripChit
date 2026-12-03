@@ -5,8 +5,11 @@ import '../services/auth_storage.dart';
 class ThemeNotifier extends StateNotifier<ThemeMode> {
   final AuthStorage _storage;
 
-  ThemeNotifier(this._storage) : super(ThemeMode.system) {
-    _load();
+  ThemeNotifier(this._storage, {ThemeMode? initialMode})
+      : super(initialMode ?? ThemeMode.system) {
+    if (initialMode == null) {
+      _load();
+    }
   }
 
   Future<void> _load() async {

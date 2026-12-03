@@ -50,7 +50,7 @@ jobs:
       - name: Analyze & Test
         run: |
           flutter analyze
-          flutter test
+          flutter test -r expanded
 
       - name: Build Release APK
         env:

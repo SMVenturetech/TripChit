@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tripchit/main.dart';
 import 'package:tripchit/models/user.dart';
 import 'package:tripchit/services/auth_storage.dart';
+import 'package:tripchit/state/auth_provider.dart';
 import 'package:tripchit/state/theme_provider.dart';
 
 class _FakeAuthStorage implements AuthStorage {
@@ -33,15 +34,24 @@ class _FakeAuthStorage implements AuthStorage {
 void main() {
   testWidgets('TripChitApp renders login screen when unauthenticated',
       (WidgetTester tester) async {
+    final storage = _FakeAuthStorage();
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          authStorageProvider.overrideWithValue(_FakeAuthStorage()),
+          authStorageProvider.overrideWithValue(storage),
+          themeProvider.overrideWith(
+            (ref) => ThemeNotifier(storage, initialMode: ThemeMode.light),
+          ),
+          authProvider.overrideWith(
+            (ref) => AuthNotifier(
+              storage,
+              initialState: const AuthState(initialized: true),
+            ),
+          ),
         ],
         child: const TripChitApp(),
       ),
     );
-    await tester.pump(const Duration(milliseconds: 50));
     await tester.pump();
 
     expect(find.text('TripChit'), findsOneWidget);

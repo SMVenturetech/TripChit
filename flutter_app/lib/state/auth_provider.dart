@@ -48,8 +48,11 @@ class AuthState {
 class AuthNotifier extends StateNotifier<AuthState> {
   final AuthStorage _storage;
 
-  AuthNotifier(this._storage) : super(const AuthState()) {
-    _bootstrap();
+  AuthNotifier(this._storage, {AuthState? initialState})
+      : super(initialState ?? const AuthState()) {
+    if (initialState == null) {
+      _bootstrap();
+    }
   }
 
   Future<void> _bootstrap() async {
