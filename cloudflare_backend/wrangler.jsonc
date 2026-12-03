@@ -1,0 +1,34 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "tripchit-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1
+    }
+  },
+  "vars": {
+    "APP_NAME": "TripChit",
+    "FROM_EMAIL": "TripChit <otp@smventuretech.com>",
+    "DEALS_SOURCE_URL": "https://smventuretech.com/trip-deals",
+    "ALLOW_DEV_OTP_ECHO": "false"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "tripchit-db",
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID"
+    }
+  ],
+  "triggers": {
+    "crons": ["0 4 * * 1"]
+  }
+}

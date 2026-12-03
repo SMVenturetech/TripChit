@@ -1,0 +1,32 @@
+# Secrets & local env
+.env
+.env.*
+.dev.vars
+*.pem
+*.jks
+*.keystore
+key.properties
+google-services.json
+GoogleService-Info.plist
+
+# Node / Wrangler
+cloudflare_backend/node_modules/
+cloudflare_backend/.wrangler/
+cloudflare_backend/dist/
+
+# Flutter
+flutter_app/.dart_tool/
+flutter_app/.flutter-plugins
+flutter_app/.flutter-plugins-dependencies
+flutter_app/.packages
+flutter_app/build/
+flutter_app/.idea/
+flutter_app/*.iml
+flutter_app/android/.gradle/
+flutter_app/android/local.properties
+flutter_app/android/app/build/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.log

@@ -1,0 +1,66 @@
+name: Build TripChit Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'flutter_app/**'
+      - '.github/workflows/build_apk.yml'
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: 'Cloudflare Worker API URL'
+        required: false
+        default: 'https://tripchit-api.smventuretech.workers.dev'
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: flutter_app
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.2'
+          channel: stable
+          cache: true
+
+      - name: Bootstrap Android Gradle wrapper if missing
+        run: |
+          if [ ! -f android/gradlew ]; then
+            flutter create . --platforms=android --org com.smventure.tripchit --project-name tripchit
+            git checkout -- android/app/src/main/AndroidManifest.xml || true
+          fi
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze & Test
+        run: |
+          flutter analyze
+          flutter test
+
+      - name: Build Release APK
+        env:
+          TRIPCHIT_API_URL: ${{ github.event.inputs.api_url || vars.TRIPCHIT_API_URL || 'https://tripchit-api.smventuretech.workers.dev' }}
+        run: |
+          flutter build apk --release --dart-define=TRIPCHIT_API_URL="$TRIPCHIT_API_URL"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tripchit-release-apk
+          path: flutter_app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
