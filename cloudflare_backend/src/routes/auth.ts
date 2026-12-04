@@ -1,6 +1,13 @@
 import { Hono } from 'hono';
 import { AppBindings, AppVariables, AuthUser } from '../types';
-import { generateNumericOtp, sha256Hex, signJwt, timingSafeEqualStrings } from '../utils/crypto';
+import {
+  generateNumericOtp,
+  hashPassword,
+  sha256Hex,
+  signJwt,
+  timingSafeEqualStrings,
+  verifyPassword,
+} from '../utils/crypto';
 import { getJwtSecret, requireAuth } from '../utils/auth';
 import { buildOtpEmailHtml, sendEmailViaResend } from '../utils/email';
 
@@ -9,11 +16,24 @@ export const authRoutes = new Hono<{ Bindings: AppBindings; Variables: AppVariab
 const AVATAR_PALETTE = ['#10B981', '#0EA5E9', '#8B5CF6', '#F59E0B', '#EC4899', '#14B8A6'];
 
 authRoutes.post('/request-otp', async (c) => {
-  type ReqOtpBody = { email?: string; name?: string };
+  type ReqOtpBody = { email?: string; name?: string; purpose?: 'signup' | 'reset' };
   const body = await c.req.json<ReqOtpBody>().catch((): ReqOtpBody => ({}));
   const email = (body.email ?? '').trim().toLowerCase();
   if (!email || !email.includes('@')) {
     return c.json({ error: 'Valid email address is required' }, 400);
+  }
+
+  const existing = await c.env.DB.prepare(
+    'SELECT id, password_hash FROM users WHERE email = ?',
+  )
+    .bind(email)
+    .first<{ id: string; password_hash: string }>();
+
+  if (body.purpose === 'signup' && existing && existing.password_hash.length > 0) {
+    return c.json(
+      { error: 'An account already exists for this email. Please sign in with your password.' },
+      409,
+    );
   }
 
   const otp = generateNumericOtp(6);
@@ -49,13 +69,23 @@ authRoutes.post('/request-otp', async (c) => {
 });
 
 authRoutes.post('/verify-otp', async (c) => {
-  type VerifyOtpBody = { email?: string; otp?: string; name?: string; phone?: string };
+  type VerifyOtpBody = {
+    email?: string;
+    otp?: string;
+    password?: string;
+    name?: string;
+    phone?: string;
+  };
   const body = await c.req.json<VerifyOtpBody>().catch((): VerifyOtpBody => ({}));
   const email = (body.email ?? '').trim().toLowerCase();
   const otp = (body.otp ?? '').trim();
+  const password = body.password ?? '';
 
   if (!email || otp.length !== 6) {
     return c.json({ error: 'Email and 6-digit OTP are required' }, 400);
+  }
+  if (password.length < 6) {
+    return c.json({ error: 'Password must be at least 6 characters' }, 400);
   }
 
   const latest = await c.env.DB.prepare(
@@ -80,6 +110,8 @@ authRoutes.post('/verify-otp', async (c) => {
 
   await c.env.DB.prepare('UPDATE otp_codes SET used = 1 WHERE id = ?').bind(latest.id).run();
 
+  const passwordHash = await hashPassword(password);
+
   let user = await c.env.DB.prepare(
     'SELECT id, email, name, phone, upi_id, avatar_color FROM users WHERE email = ?',
   )
@@ -91,9 +123,9 @@ authRoutes.post('/verify-otp', async (c) => {
     const defaultName = (body.name ?? '').trim() || email.split('@')[0];
     const color = AVATAR_PALETTE[Math.floor(Math.random() * AVATAR_PALETTE.length)];
     await c.env.DB.prepare(
-      'INSERT INTO users (id, email, name, phone, avatar_color) VALUES (?, ?, ?, ?, ?)',
+      'INSERT INTO users (id, email, name, phone, password_hash, avatar_color) VALUES (?, ?, ?, ?, ?, ?)',
     )
-      .bind(userId, email, defaultName, (body.phone ?? '').trim(), color)
+      .bind(userId, email, defaultName, (body.phone ?? '').trim(), passwordHash, color)
       .run();
     user = {
       id: userId,
@@ -103,7 +135,66 @@ authRoutes.post('/verify-otp', async (c) => {
       upi_id: '',
       avatar_color: color,
     };
+  } else {
+    const nextName = (body.name ?? '').trim() || user.name;
+    const nextPhone = (body.phone ?? '').trim() || user.phone;
+    await c.env.DB.prepare(
+      'UPDATE users SET password_hash = ?, name = ?, phone = ? WHERE id = ?',
+    )
+      .bind(passwordHash, nextName, nextPhone, user.id)
+      .run();
+    user = { ...user, name: nextName, phone: nextPhone };
   }
+
+  const secret = getJwtSecret(c.env);
+  const token = await signJwt({ sub: user.id, email: user.email }, secret);
+
+  return c.json({ token, user });
+});
+
+authRoutes.post('/login', async (c) => {
+  type LoginBody = { email?: string; password?: string };
+  const body = await c.req.json<LoginBody>().catch((): LoginBody => ({}));
+  const email = (body.email ?? '').trim().toLowerCase();
+  const password = body.password ?? '';
+
+  if (!email || !email.includes('@') || !password) {
+    return c.json({ error: 'Email and password are required' }, 400);
+  }
+
+  const row = await c.env.DB.prepare(
+    'SELECT id, email, name, phone, upi_id, avatar_color, password_hash FROM users WHERE email = ?',
+  )
+    .bind(email)
+    .first<AuthUser & { password_hash: string }>();
+
+  if (!row) {
+    return c.json({ error: 'Invalid email or password' }, 401);
+  }
+
+  if (!row.password_hash) {
+    return c.json(
+      {
+        error: 'No password set yet for this account. Use Forgot / Set Password via OTP.',
+        needsPasswordSetup: true,
+      },
+      403,
+    );
+  }
+
+  const ok = await verifyPassword(password, row.password_hash);
+  if (!ok) {
+    return c.json({ error: 'Invalid email or password' }, 401);
+  }
+
+  const user: AuthUser = {
+    id: row.id,
+    email: row.email,
+    name: row.name,
+    phone: row.phone,
+    upi_id: row.upi_id,
+    avatar_color: row.avatar_color,
+  };
 
   const secret = getJwtSecret(c.env);
   const token = await signJwt({ sub: user.id, email: user.email }, secret);

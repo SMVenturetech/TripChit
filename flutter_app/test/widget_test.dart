@@ -32,7 +32,7 @@ class _FakeAuthStorage implements AuthStorage {
 }
 
 void main() {
-  testWidgets('TripChitApp renders login screen when unauthenticated',
+  testWidgets('TripChitApp renders password login and OTP signup toggle',
       (WidgetTester tester) async {
     final storage = _FakeAuthStorage();
     await tester.pumpWidget(
@@ -55,6 +55,11 @@ void main() {
     await tester.pump();
 
     expect(find.text('TripChit'), findsOneWidget);
+    expect(find.text('Sign In'), findsOneWidget);
+    expect(find.text('Sign Up (OTP)'), findsOneWidget);
+
+    await tester.tap(find.text('Sign Up (OTP)'));
+    await tester.pump();
     expect(find.text('Send OTP'), findsOneWidget);
   });
 }

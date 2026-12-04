@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS users (
   name TEXT NOT NULL,
   phone TEXT DEFAULT '',
   upi_id TEXT DEFAULT '',
+  password_hash TEXT NOT NULL DEFAULT '',
   avatar_color TEXT NOT NULL DEFAULT '#10B981',
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );

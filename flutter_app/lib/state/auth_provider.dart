@@ -73,12 +73,35 @@ class AuthNotifier extends StateNotifier<AuthState> {
     state = state.copyWith(baseUrl: cleaned);
   }
 
-  Future<String?> requestOtp(String email) async {
+  Future<String?> requestOtp(String email, {String purpose = 'signup'}) async {
     state = state.copyWith(loading: true, error: null);
     try {
-      final res = await state.client.post('/api/auth/request-otp', {'email': email.trim()});
+      final res = await state.client.post('/api/auth/request-otp', {
+        'email': email.trim(),
+        'purpose': purpose,
+      });
       state = state.copyWith(loading: false);
       return res['devOtp']?.toString();
+    } catch (e) {
+      state = state.copyWith(loading: false, error: e.toString());
+      rethrow;
+    }
+  }
+
+  Future<void> loginWithPassword({
+    required String email,
+    required String password,
+  }) async {
+    state = state.copyWith(loading: true, error: null);
+    try {
+      final res = await state.client.post('/api/auth/login', {
+        'email': email.trim(),
+        'password': password,
+      });
+      final token = res['token'].toString();
+      final user = AppUser.fromJson(res['user'] as Map<String, dynamic>);
+      await _storage.saveSession(token, user);
+      state = state.copyWith(loading: false, token: token, user: user);
     } catch (e) {
       state = state.copyWith(loading: false, error: e.toString());
       rethrow;
@@ -88,6 +111,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
   Future<void> verifyOtp({
     required String email,
     required String otp,
+    required String password,
     String? name,
     String? phone,
   }) async {
@@ -96,6 +120,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
       final res = await state.client.post('/api/auth/verify-otp', {
         'email': email.trim(),
         'otp': otp.trim(),
+        'password': password,
         if (name != null && name.trim().isNotEmpty) 'name': name.trim(),
         if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
       });

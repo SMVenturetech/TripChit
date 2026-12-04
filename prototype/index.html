@@ -551,12 +551,46 @@
           <p style="font-size:13px;color:var(--muted);">Customize theme preference or sign out of your account.</p>
           <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
             <button class="btn" onclick="document.getElementById('themeToggle').click()">Toggle Light / Dark</button>
-            <button class="btn" style="color:var(--danger)" onclick="showToast('Signed out')">Sign out</button>
+            <button class="btn" onclick="openAuthModal()">Preview Login / Sign Up</button>
+            <button class="btn" style="color:var(--danger)" onclick="openAuthModal()">Sign out</button>
           </div>
         </div>
       </div>
     </section>
   </main>
+
+  <!-- AUTH MODULE PREVIEW MODAL (PASSWORD LOGIN + OTP SIGNUP) -->
+  <div class="modal-backdrop" id="authModal">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <strong style="font-size:17px;">TripChit Login / Sign Up</strong>
+        <button class="btn btn-sm" onclick="closeAuthModal()">✕</button>
+      </div>
+      <div class="tabs" style="margin-bottom:12px;">
+        <button class="tab active" id="authTabLogin" onclick="setAuthTab('login')">Login</button>
+        <button class="tab" id="authTabSignup" onclick="setAuthTab('signup')">Sign Up (OTP)</button>
+      </div>
+      <div id="authLoginView">
+        <label>Email Address</label>
+        <input class="input" value="sanoj@smventuretech.com" />
+        <label>Password</label>
+        <input class="input" type="password" value="secret123" />
+        <button class="btn btn-primary" style="width:100%;justify-content:center;margin-top:14px;" onclick="closeAuthModal();showToast('Signed in with password!')">Sign In</button>
+        <button class="btn btn-sm" style="width:100%;justify-content:center;margin-top:8px;" onclick="setAuthTab('signup')">Forgot / Set Password via OTP</button>
+      </div>
+      <div id="authSignupView" style="display:none;">
+        <label>Email Address</label>
+        <input class="input" value="newfriend@example.com" />
+        <label>6-Digit Email OTP</label>
+        <input class="input" value="482910" />
+        <label>Create Password (min 6 chars)</label>
+        <input class="input" type="password" value="trip2027" />
+        <label>Your Name</label>
+        <input class="input" value="New Traveler" />
+        <button class="btn btn-primary" style="width:100%;justify-content:center;margin-top:14px;" onclick="closeAuthModal();showToast('OTP verified & password saved!')">Verify &amp; Create Account</button>
+      </div>
+    </div>
+  </div>
 
   <!-- CREATE TRIP CHIT MODAL (IMAGE 1 MINIMAL) -->
   <div class="modal-backdrop" id="createModal">
@@ -1273,6 +1307,15 @@
         <strong>Sample Drop-Out Preview (if ₹12,000 paid):</strong><br/>
         Refund to Member: <strong>${fmt(ref)}</strong> • Credited to Party Fund: <strong style="color:var(--warning);">${fmt(pf)}</strong>
       `;
+    }
+
+    function openAuthModal() { document.getElementById('authModal').classList.add('open'); }
+    function closeAuthModal() { document.getElementById('authModal').classList.remove('open'); }
+    function setAuthTab(mode) {
+      document.getElementById('authTabLogin').classList.toggle('active', mode === 'login');
+      document.getElementById('authTabSignup').classList.toggle('active', mode === 'signup');
+      document.getElementById('authLoginView').style.display = mode === 'login' ? 'block' : 'none';
+      document.getElementById('authSignupView').style.display = mode === 'signup' ? 'block' : 'none';
     }
 
     function openCreateModal() { document.getElementById('createModal').classList.add('open'); }
