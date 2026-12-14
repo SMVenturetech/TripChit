@@ -19,6 +19,7 @@
     "APP_NAME": "TripChit",
     "FROM_EMAIL": "TripChit <noreply@mail.smventuretech.com>",
     "DEALS_SOURCE_URL": "https://smventuretech.com/trip-deals",
+    "TRAVELPAYOUTS_MARKER": "822326",
     "ALLOW_DEV_OTP_ECHO": "false"
   },
   "d1_databases": [

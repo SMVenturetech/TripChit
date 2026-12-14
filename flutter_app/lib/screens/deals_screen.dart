@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../models/deal.dart';
+import '../services/upi_whatsapp_service.dart';
 import '../state/chit_provider.dart';
 import '../state/deals_provider.dart';
 import '../theme/app_palette.dart';
@@ -492,7 +493,15 @@ class _DealCard extends ConsumerWidget {
                     },
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                    label: const Text('Book'),
+                    onPressed: () => UpiWhatsappService.openExternalUrl(deal.url),
+                  ),
+                ),
+                const SizedBox(width: 8),
                 Expanded(
                   child: FilledButton.icon(
                     icon: const Icon(Icons.add_rounded, size: 17),

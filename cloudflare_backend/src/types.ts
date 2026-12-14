@@ -3,6 +3,8 @@ export interface AppBindings {
   APP_NAME: string;
   FROM_EMAIL: string;
   DEALS_SOURCE_URL: string;
+  TRAVELPAYOUTS_MARKER?: string;
+  TRAVELPAYOUTS_TOKEN?: string;
   ALLOW_DEV_OTP_ECHO?: string;
   JWT_SECRET?: string;
   RESEND_API_KEY?: string;

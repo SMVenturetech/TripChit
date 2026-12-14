@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TripChit — Interactive Preview</title>
+  <title>TripChit — Squad Travel Pot &amp; Chit Tracker</title>
   <style>
     :root[data-theme="light"] {
       --bg: #F8FAFC;
@@ -97,6 +97,7 @@
       gap: 6px;
       text-decoration: none;
     }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
     .btn-primary {
       background: var(--emerald);
       color: var(--emerald-on);
@@ -110,12 +111,14 @@
     .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 9px; }
 
     .container {
-      max-width: 1160px;
+      max-width: 1120px;
       margin: 0 auto;
       padding: 18px 16px 64px;
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 16px;
+    }
+
+    .auth-shell {
+      max-width: 430px;
+      margin: 42px auto 0;
     }
 
     .tabs {
@@ -248,7 +251,7 @@
       border-collapse: separate;
       border-spacing: 4px;
       width: 100%;
-      min-width: 780px;
+      min-width: 720px;
     }
     table.matrix th {
       font-size: 11px;
@@ -317,17 +320,9 @@
       max-height: 90vh;
       overflow-y: auto;
     }
-    .qr-box {
-      width: 96px;
-      height: 96px;
-      background: #fff;
-      border-radius: 10px;
-      padding: 6px;
-      display: grid;
-      place-items: center;
-      border: 1px solid var(--border);
-      flex-shrink: 0;
-    }
+    .err-text { color: var(--danger); font-size: 12.5px; font-weight: 600; margin-top: 10px; }
+    .ok-text { color: var(--emerald); font-size: 12.5px; font-weight: 600; margin-top: 10px; }
+
     .toast {
       position: fixed;
       bottom: 20px;
@@ -346,14 +341,14 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand" onclick="switchTopPage('home')">
+    <div class="brand" onclick="onBrandClick()">
       <div class="brand-icon">✈</div>
       <div>
         <div>TripChit</div>
-        <div style="font-size:11px;font-weight:600;color:var(--muted)">Grouped Travel Chit Tracker</div>
+        <div style="font-size:11px;font-weight:600;color:var(--muted)">Squad Travel Pot &amp; Chit Tracker</div>
       </div>
     </div>
-    <div class="tabs" style="margin:0;padding:0;">
+    <div class="tabs" id="topNavTabs" style="margin:0;padding:0;display:none;">
       <button class="tab active" id="top-home" onclick="switchTopPage('home')">Trips</button>
       <button class="tab" id="top-deals" onclick="switchTopPage('deals')">Deals</button>
       <button class="tab" id="top-profile" onclick="switchTopPage('profile')">Profile</button>
@@ -363,14 +358,59 @@
   </header>
 
   <main class="container">
-    <!-- TOP PAGE 1: HOME -->
-    <section id="page-home">
-      <div id="duesBanner"></div>
-      <div style="display:flex;align-items:center;justify-content:space-between;margin:16px 0 12px;">
-        <strong style="font-size:17px;">Your Trip Groups</strong>
-        <button class="btn btn-primary" onclick="openCreateModal()">+ Create Trip Chit</button>
+    <!-- AUTH SCREEN (REAL LOGIN WITH PASSWORD + OTP SIGNUP / RESET) -->
+    <section id="page-auth" class="auth-shell">
+      <div class="tabs" style="margin-bottom:14px;">
+        <button class="tab active" id="authTabLogin" onclick="setAuthMode('login')" style="flex:1;text-align:center;">Login</button>
+        <button class="tab" id="authTabSignup" onclick="setAuthMode('signup')" style="flex:1;text-align:center;">Sign Up (OTP)</button>
       </div>
-      <div class="grid-2" id="groupsList"></div>
+      <div class="card">
+        <strong style="font-size:18px;" id="authHeading">Welcome back</strong>
+        <div style="font-size:12.5px;color:var(--muted);margin-top:4px;" id="authSub">Sign in quickly with your email and password.</div>
+
+        <label>Email Address</label>
+        <input class="input" id="authEmail" type="email" placeholder="you@example.com" />
+
+        <div id="authPasswordLoginBox">
+          <label>Password</label>
+          <input class="input" id="authLoginPassword" type="password" placeholder="Enter your password" onkeydown="if(event.key==='Enter') doLogin()" />
+          <div id="authMsgLogin"></div>
+          <button class="btn btn-primary" id="btnDoLogin" style="width:100%;justify-content:center;margin-top:16px;" onclick="doLogin()">Sign In</button>
+          <button class="btn btn-sm" style="width:100%;justify-content:center;margin-top:10px;background:transparent;border:none;color:var(--emerald);" onclick="setAuthMode('reset')">Forgot / Set Password via OTP</button>
+        </div>
+
+        <div id="authOtpBox" style="display:none;">
+          <div id="authOtpStep2" style="display:none;">
+            <label>6-Digit Email OTP</label>
+            <input class="input" id="authOtpCode" maxlength="6" placeholder="123456" />
+            <label id="authNewPwLabel">Create Password (min 6 chars)</label>
+            <input class="input" id="authNewPassword" type="password" placeholder="At least 6 characters" />
+            <div id="authSignupExtra">
+              <label>Your Name</label>
+              <input class="input" id="authSignupName" placeholder="Your full name" />
+              <label>WhatsApp Phone (optional)</label>
+              <input class="input" id="authSignupPhone" placeholder="e.g. 919876543210" />
+            </div>
+          </div>
+          <div id="authMsgOtp"></div>
+          <button class="btn btn-primary" id="btnOtpAction" style="width:100%;justify-content:center;margin-top:16px;" onclick="handleOtpAction()">Send OTP</button>
+          <button class="btn btn-sm" id="btnOtpChangeEmail" style="display:none;width:100%;justify-content:center;margin-top:8px;" onclick="resetOtpStep()">Change email</button>
+          <button class="btn btn-sm" id="btnBackToLogin" style="display:none;width:100%;justify-content:center;margin-top:6px;background:transparent;border:none;" onclick="setAuthMode('login')">Back to Password Login</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- HOME PAGE (GROUPED CHITS + DUES BANNER) -->
+    <section id="page-home" style="display:none;">
+      <div id="duesBanner"></div>
+      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin:16px 0 12px;">
+        <strong style="font-size:17px;">Your Trip Groups</strong>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn" onclick="openJoinModal()">Join by Code</button>
+          <button class="btn btn-primary" onclick="openCreateModal()">+ Create Trip Chit</button>
+        </div>
+      </div>
+      <div id="groupsList"></div>
     </section>
 
     <!-- GROUP DETAIL PAGE -->
@@ -386,8 +426,9 @@
 
       <div class="tabs" id="detailTabs">
         <button class="tab active" data-dtab="matrix">Pot &amp; Matrix</button>
-        <button class="tab" data-dtab="approvals">Verify &amp; Approvals <span id="approvalBadge" class="pill warning" style="margin-left:4px">2</span></button>
-        <button class="tab" data-dtab="calc">Target Calculator &amp; Plan Poll</button>
+        <button class="tab" data-dtab="approvals">Verify &amp; Approvals <span id="approvalBadge" class="pill warning" style="margin-left:4px;display:none;">0</span></button>
+        <button class="tab" data-dtab="calc">Target Calculator</button>
+        <button class="tab" data-dtab="rules">Rules &amp; Squad</button>
       </div>
 
       <!-- SUB-TAB 1: POT & MATRIX -->
@@ -403,9 +444,6 @@
               <strong style="font-size:15.5px;">Month × Member Matrix</strong>
               <div style="font-size:12px;color:var(--muted);">Tap cell to Pay (UPI + UTR), Admin Verify, or send 1-Tap WhatsApp reminder</div>
             </div>
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-              <button class="btn btn-sm" onclick="openAddLateMemberModal()">+ Add Late Joiner (Upfront Catch-Up)</button>
-            </div>
           </div>
           <div class="pill-row" style="margin-bottom:10px;">
             <span class="pill emerald">✓ Paid (✓↑ Upfront, ₹+ Late)</span>
@@ -415,6 +453,11 @@
           </div>
           <div class="matrix-wrap" id="matrixContainer"></div>
         </div>
+        <div style="height:14px"></div>
+        <div class="card">
+          <strong style="font-size:15px;">Recent Ledger Activity</strong>
+          <div id="ledgerEntriesList" style="margin-top:10px;"></div>
+        </div>
       </div>
 
       <!-- SUB-TAB 2: INLINE ADMIN VERIFY (TOP) + MULTI-ADMIN APPROVALS (BELOW) -->
@@ -422,7 +465,7 @@
         <div class="card" style="margin-bottom:16px;">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
             <strong style="font-size:16px;">Admin Payment Verification</strong>
-            <span class="pill warning" id="verifyCountPill">1 pending</span>
+            <span class="pill warning" id="verifyCountPill">0 pending</span>
           </div>
           <p style="font-size:12.5px;color:var(--muted);margin:0 0 12px;">UTR, screenshot &amp; upfront catch-up proofs appear right here on top — approving credits Pot &amp; Party Fund automatically.</p>
           <div id="verifyQueue"></div>
@@ -431,15 +474,22 @@
         <div class="grid-2">
           <div class="card">
             <strong style="font-size:16px;">Request Withdrawal / Spend</strong>
-            <p style="font-size:12.5px;color:var(--muted);">Requires <strong id="nmLabel">2-of-3</strong> Admin approvals before funds move to Spent.</p>
+            <p style="font-size:12.5px;color:var(--muted);">Requires <strong id="nmLabel">1-of-1</strong> Admin approvals before funds move to Spent.</p>
             <label>Purpose</label>
-            <input class="input" id="wTitle" placeholder="e.g. Palolem Villa Deposit" />
+            <input class="input" id="wTitle" placeholder="e.g. Villa Booking Advance" />
             <label>Amount (₹)</label>
-            <input class="input" id="wAmount" type="number" value="12000" />
+            <input class="input" id="wAmount" type="number" placeholder="5000" />
             <label>Source Bucket</label>
             <select id="wBucket">
               <option value="POT">Main Pot</option>
               <option value="PARTY">Party Fund</option>
+            </select>
+            <label>Category</label>
+            <select id="wCategory">
+              <option value="Stay">Stay / Villa</option>
+              <option value="Travel">Flights / Train / Cab</option>
+              <option value="Party">Party / Dining</option>
+              <option value="Activity">Activities</option>
             </select>
             <button class="btn btn-primary" style="margin-top:14px;width:100%;justify-content:center;" onclick="createWithdrawal()">Submit Withdrawal Request</button>
           </div>
@@ -450,7 +500,7 @@
         </div>
       </div>
 
-      <!-- SUB-TAB 3: TARGET CALCULATOR -> PLAN POLL -> ADMIN LOCK -->
+      <!-- SUB-TAB 3: TARGET CALCULATOR & INITIAL PLAN POLL -->
       <div id="dtab-calc" class="dtab-panel" style="display:none;">
         <div class="grid-2">
           <div class="card">
@@ -461,28 +511,19 @@
             <div id="calcBody"></div>
           </div>
           <div class="card">
-            <strong style="font-size:16px;">Initial Plan Lock Poll &amp; Rules</strong>
+            <strong style="font-size:16px;">Initial Plan Lock Poll</strong>
             <div id="planPollBox" style="margin-top:10px;"></div>
-            <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;" />
-            <label>Add Member by Email</label>
-            <div style="display:flex;gap:8px;margin-top:4px;">
-              <input class="input" id="addEmailInput" placeholder="friend@example.com" style="margin:0;" />
-              <button class="btn btn-primary" onclick="addMemberEmailToGroup()">Add</button>
-            </div>
-            <label>Drop-Out Refund Policy</label>
-            <select id="ruleDropout" onchange="updateDropoutPreview()">
-              <option value="PERCENT_DEDUCTION">15% Deduction to Party Fund, Refund 85%</option>
-              <option value="FIXED_PENALTY">₹500 Penalty to Party Fund, Refund Rest</option>
-              <option value="FORFEIT_TO_POT">100% Forfeit to Party Fund</option>
-              <option value="FULL_REFUND">100% Principal Refund</option>
-            </select>
-            <div id="dropoutPreview" style="margin-top:12px;padding:12px;border-radius:12px;background:var(--surface-elev);font-size:13px;"></div>
           </div>
         </div>
       </div>
+
+      <!-- SUB-TAB 4: RULES & SQUAD -->
+      <div id="dtab-rules" class="dtab-panel" style="display:none;">
+        <div id="rulesSquadBody"></div>
+      </div>
     </section>
 
-    <!-- TOP PAGE 2: DEALS -->
+    <!-- DEALS PAGE -->
     <section id="page-deals" style="display:none;">
       <div id="dealsGroupSyncBanner" style="display:none;margin-bottom:12px;"></div>
       <div class="card" style="margin-bottom:12px;">
@@ -490,26 +531,26 @@
         <div class="search-grid" style="margin-top:10px;">
           <div>
             <label style="margin-top:0;">Hotel / Destination</label>
-            <input class="input" id="dealQ" placeholder="Goa, Mumbai, Punjab, Spiti..." oninput="renderDeals()" />
+            <input class="input" id="dealQ" placeholder="Goa, Mumbai, Punjab, Spiti..." onkeydown="if(event.key==='Enter') fetchDeals()" />
           </div>
           <div>
             <label style="margin-top:0;">Check-in</label>
-            <input class="input" id="dealIn" type="date" value="2027-01-14" onchange="renderDeals()" />
+            <input class="input" id="dealIn" type="date" onchange="fetchDeals()" />
           </div>
           <div>
             <label style="margin-top:0;">Check-out</label>
-            <input class="input" id="dealOut" type="date" value="2027-01-17" onchange="renderDeals()" />
+            <input class="input" id="dealOut" type="date" onchange="fetchDeals()" />
           </div>
           <div>
             <label style="margin-top:0;">Guests</label>
-            <input class="input" id="dealGuests" type="number" min="1" max="24" value="6" onchange="renderDeals()" />
+            <input class="input" id="dealGuests" type="number" min="1" max="24" value="4" onchange="fetchDeals()" />
           </div>
           <div>
             <label style="margin-top:0;">Rooms</label>
-            <input class="input" id="dealRooms" type="number" min="1" max="12" value="3" onchange="renderDeals()" />
+            <input class="input" id="dealRooms" type="number" min="1" max="12" value="2" onchange="fetchDeals()" />
           </div>
           <div>
-            <button class="btn btn-primary" style="width:100%;justify-content:center;height:40px;" onclick="renderDeals()">Search</button>
+            <button class="btn btn-primary" style="width:100%;justify-content:center;height:40px;" onclick="fetchDeals()">Search Deals</button>
           </div>
         </div>
       </div>
@@ -518,7 +559,7 @@
         <strong style="font-size:15px;">Trip Itinerary Stops (Add-on)</strong>
         <div style="font-size:12px;color:var(--muted);margin:2px 0 8px;">Add multi-city stops (e.g. Day 1: Mumbai, Day 2: Punjab) and tap a day to explore hotels there.</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-          <input class="input" id="itineraryCityInput" placeholder="e.g. Mumbai or Punjab" style="max-width:240px;margin:0;" />
+          <input class="input" id="itineraryCityInput" placeholder="Enter city name" style="max-width:240px;margin:0;" onkeydown="if(event.key==='Enter') addItineraryStop()" />
           <button class="btn btn-primary btn-sm" onclick="addItineraryStop()">+ Add Day Stop</button>
         </div>
         <div id="itineraryStopsRow" class="pill-row" style="margin-top:10px;"></div>
@@ -527,103 +568,67 @@
       <div class="grid-2" id="dealsContainer"></div>
     </section>
 
-    <!-- TOP PAGE 3: PROFILE -->
+    <!-- PROFILE PAGE -->
     <section id="page-profile" style="display:none;">
       <div class="grid-2">
         <div class="card">
           <div style="display:flex;align-items:center;gap:14px;margin-bottom:14px;">
-            <div style="width:52px;height:52px;border-radius:999px;background:var(--emerald-soft);color:var(--emerald);display:grid;place-items:center;font-weight:800;font-size:20px;">S</div>
+            <div id="profileAvatar" style="width:52px;height:52px;border-radius:999px;background:var(--emerald-soft);color:var(--emerald);display:grid;place-items:center;font-weight:800;font-size:20px;">T</div>
             <div>
-              <strong style="font-size:18px;">Sanoj M</strong>
-              <div style="font-size:13px;color:var(--muted);">sanoj@smventuretech.com</div>
+              <strong style="font-size:18px;" id="profileHeaderName"></strong>
+              <div style="font-size:13px;color:var(--muted);" id="profileHeaderEmail"></div>
             </div>
           </div>
           <label>Display Name</label>
-          <input class="input" value="Sanoj M" />
+          <input class="input" id="profileName" />
           <label>WhatsApp Phone</label>
-          <input class="input" value="919876543210" />
-          <label>Personal UPI ID (for refunds)</label>
-          <input class="input" value="sanoj@okaxis" />
-          <button class="btn btn-primary" style="margin-top:14px;" onclick="showToast('Profile saved!')">Save Profile</button>
+          <input class="input" id="profilePhone" placeholder="e.g. 919876543210" />
+          <label>Personal UPI ID (for drop-out refunds)</label>
+          <input class="input" id="profileUpi" placeholder="e.g. yourname@okaxis" />
+          <button class="btn btn-primary" style="margin-top:14px;" onclick="saveProfile()">Save Profile</button>
         </div>
         <div class="card">
           <strong style="font-size:16px;">Appearance &amp; Account</strong>
-          <p style="font-size:13px;color:var(--muted);">Customize theme preference or sign out of your account.</p>
+          <p style="font-size:13px;color:var(--muted);">Customize your theme or sign out of your TripChit account.</p>
           <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
             <button class="btn" onclick="document.getElementById('themeToggle').click()">Toggle Light / Dark</button>
-            <button class="btn" onclick="openAuthModal()">Preview Login / Sign Up</button>
-            <button class="btn" style="color:var(--danger)" onclick="openAuthModal()">Sign out</button>
+            <button class="btn" style="color:var(--danger)" onclick="doLogout()">Sign out</button>
           </div>
         </div>
       </div>
     </section>
   </main>
 
-  <!-- AUTH MODULE PREVIEW MODAL (PASSWORD LOGIN + OTP SIGNUP) -->
-  <div class="modal-backdrop" id="authModal">
-    <div class="modal">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-        <strong style="font-size:17px;">TripChit Login / Sign Up</strong>
-        <button class="btn btn-sm" onclick="closeAuthModal()">✕</button>
-      </div>
-      <div class="tabs" style="margin-bottom:12px;">
-        <button class="tab active" id="authTabLogin" onclick="setAuthTab('login')">Login</button>
-        <button class="tab" id="authTabSignup" onclick="setAuthTab('signup')">Sign Up (OTP)</button>
-      </div>
-      <div id="authLoginView">
-        <label>Email Address</label>
-        <input class="input" value="sanoj@smventuretech.com" />
-        <label>Password</label>
-        <input class="input" type="password" value="secret123" />
-        <button class="btn btn-primary" style="width:100%;justify-content:center;margin-top:14px;" onclick="closeAuthModal();showToast('Signed in with password!')">Sign In</button>
-        <button class="btn btn-sm" style="width:100%;justify-content:center;margin-top:8px;" onclick="setAuthTab('signup')">Forgot / Set Password via OTP</button>
-      </div>
-      <div id="authSignupView" style="display:none;">
-        <label>Email Address</label>
-        <input class="input" value="newfriend@example.com" />
-        <label>6-Digit Email OTP</label>
-        <input class="input" value="482910" />
-        <label>Create Password (min 6 chars)</label>
-        <input class="input" type="password" value="trip2027" />
-        <label>Your Name</label>
-        <input class="input" value="New Traveler" />
-        <button class="btn btn-primary" style="width:100%;justify-content:center;margin-top:14px;" onclick="closeAuthModal();showToast('OTP verified & password saved!')">Verify &amp; Create Account</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- CREATE TRIP CHIT MODAL (IMAGE 1 MINIMAL) -->
+  <!-- CREATE TRIP CHIT MODAL -->
   <div class="modal-backdrop" id="createModal">
     <div class="modal">
       <div style="display:flex;justify-content:space-between;align-items:center;">
         <strong style="font-size:17px;">Create Trip Chit</strong>
-        <button class="btn btn-sm" onclick="closeCreateModal()">✕</button>
+        <button class="btn btn-sm" onclick="closeModal('createModal')">✕</button>
       </div>
       <label>Trip Name</label>
       <input class="input" id="newChitName" placeholder="e.g. Manali Trip" />
       <label>Destination</label>
       <input class="input" id="newChitDest" placeholder="e.g. Manali & Kasol" />
       <label>Add Squad Members by Email (comma separated)</label>
-      <input class="input" id="newChitEmails" placeholder="arjun@example.com, meera@example.com" />
-      <p style="font-size:12px;color:var(--muted);margin:10px 0 0;">After creating, plan duration &amp; monthly installment in Target Calculator, create the Plan Poll, and lock it to start the Matrix.</p>
-      <button class="btn btn-primary" style="width:100%;justify-content:center;margin-top:14px;" onclick="createChitGroup()">Create Trip &amp; Open Calculator</button>
+      <input class="input" id="newChitEmails" placeholder="friend1@example.com, friend2@example.com" />
+      <label>Pool UPI ID (optional)</label>
+      <input class="input" id="newChitUpi" placeholder="e.g. squadpool@okaxis" />
+      <p style="font-size:12px;color:var(--muted);margin:10px 0 0;">After creating, set duration &amp; monthly amount in Target Calculator, create the Plan Poll, and lock it to activate the Matrix.</p>
+      <button class="btn btn-primary" id="btnCreateChit" style="width:100%;justify-content:center;margin-top:14px;" onclick="createChitGroup()">Create Trip &amp; Open Calculator</button>
     </div>
   </div>
 
-  <!-- ADD LATE JOINER + UPFRONT CATCH-UP MODAL -->
-  <div class="modal-backdrop" id="lateModal">
+  <!-- JOIN BY INVITE CODE MODAL -->
+  <div class="modal-backdrop" id="joinModal">
     <div class="modal">
       <div style="display:flex;justify-content:space-between;align-items:center;">
-        <strong style="font-size:17px;">Add Late Joiner &amp; Upfront Catch-Up</strong>
-        <button class="btn btn-sm" onclick="closeLateModal()">✕</button>
+        <strong style="font-size:17px;">Join Trip Chit by Code</strong>
+        <button class="btn btn-sm" onclick="closeModal('joinModal')">✕</button>
       </div>
-      <p style="font-size:12.5px;color:var(--muted);margin:6px 0;">If someone joins mid-chit, add them by email and record their upfront catch-up payment for missed past months.</p>
-      <label>New Member Email</label>
-      <input class="input" id="lateEmail" placeholder="neha@example.com" value="neha@example.com" />
-      <label>Upfront Catch-Up Months + UTR</label>
-      <input class="input" id="lateUtr" placeholder="UTR e.g. 432999001122" value="432999001122" />
-      <div id="lateCatchupPreview" style="margin-top:10px;padding:10px;border-radius:10px;background:var(--info-soft);font-size:12.5px;"></div>
-      <button class="btn btn-primary" style="width:100%;justify-content:center;margin-top:14px;" onclick="addLateJoinerUpfront()">Add Member &amp; Submit Upfront Catch-Up</button>
+      <label>Invite Code</label>
+      <input class="input" id="joinInviteCode" placeholder="e.g. TRIP-AB12CD" style="text-transform:uppercase;" />
+      <button class="btn btn-primary" style="width:100%;justify-content:center;margin-top:14px;" onclick="joinChitByCode()">Join Trip Chit</button>
     </div>
   </div>
 
@@ -632,151 +637,226 @@
     <div class="modal">
       <div style="display:flex;justify-content:space-between;align-items:center;">
         <strong style="font-size:17px;" id="payModalTitle">Pay Installment</strong>
-        <button class="btn btn-sm" onclick="closePayModal()">✕</button>
+        <button class="btn btn-sm" onclick="closeModal('payModal')">✕</button>
       </div>
       <p style="font-size:13px;color:var(--muted);margin:6px 0 12px;" id="payModalSub"></p>
+      <div id="payCatchupBox" style="display:none;padding:12px;border-radius:12px;background:var(--info-soft);margin-bottom:12px;"></div>
       <a class="btn btn-primary" id="upiDeepLink" href="#" style="width:100%;justify-content:center;margin-bottom:12px;">Open UPI App (GPay / PhonePe / Paytm)</a>
-      <div style="display:flex;gap:12px;align-items:center;padding:12px;border-radius:14px;background:var(--surface-elev);border:1px solid var(--border);">
-        <div class="qr-box">
-          <svg viewBox="0 0 21 21" width="80" height="80" aria-label="UPI QR">
-            <rect width="21" height="21" fill="#fff"/>
-            <path d="M1,1h7v7h-7z M2,2v5h5v-5z M3,3h3v3h-3z M13,1h7v7h-7z M14,2v5h5v-5z M15,3h3v3h-3z M1,13h7v7h-7z M2,14v5h5v-5z M3,15h3v3h-3z M9,2h2v2h-2z M10,5h2v3h-2z M9,9h4v3h-4z M14,10h3v2h-3z M18,9h2v4h-2z M9,14h3v2h-3z M13,14h2v5h-2z M16,15h4v2h-4z M17,18h3v2h-3z" fill="#0F172A"/>
-          </svg>
-        </div>
+      <div style="padding:12px;border-radius:14px;background:var(--surface-elev);border:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:10px;">
         <div style="font-size:12.5px;">
-          <strong>QR &amp; Copy Fallback</strong>
-          <div style="color:var(--muted);margin:4px 0;" id="upiCopyLabel">tripchit.goa@okaxis</div>
-          <button class="btn btn-sm" onclick="copyUpi()">Copy UPI ID</button>
+          <strong>Manual UPI Fallback</strong>
+          <div style="color:var(--muted);margin-top:2px;" id="upiCopyLabel"></div>
         </div>
+        <button class="btn btn-sm" onclick="copyUpi()">Copy UPI ID</button>
       </div>
       <label>UTR / Transaction Reference *</label>
-      <input class="input" id="utrInput" value="432919988776" />
-      <label>Screenshot Attachment</label>
-      <input class="input" type="file" accept="image/*" />
-      <button class="btn btn-primary" style="width:100%;justify-content:center;margin-top:14px;" onclick="submitUtrProof()">Submit UTR for Admin Verification</button>
+      <input class="input" id="utrInput" placeholder="Enter 12-digit UTR / Ref ID" />
+      <label>Note (optional)</label>
+      <input class="input" id="payNoteInput" placeholder="Optional payment note" />
+      <label>Payment Screenshot (optional, compressed automatically)</label>
+      <input class="input" id="payScreenshotInput" type="file" accept="image/*" onchange="handleScreenshotSelect(event)" />
+      <button class="btn btn-primary" id="btnSubmitUtr" style="width:100%;justify-content:center;margin-top:14px;" onclick="submitUtrProof()">Submit UTR for Admin Verification</button>
     </div>
   </div>
 
   <div class="toast" id="toast"></div>
 
   <script>
+    const API_BASE = 'https://tripchit-api.sanumpzha.workers.dev';
+    const STORAGE_TOKEN = 'tripchit_web_token';
+    const STORAGE_USER = 'tripchit_web_user';
+    const STORAGE_THEME = 'tripchit_web_theme';
+
     const MONTH_NAMES = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
     function formatMonthLabel(startYm, monthIndex) {
-      const [y, m] = startYm.split('-').map(Number);
+      const parts = (startYm || '').split('-').map(Number);
+      const y = parts[0] || new Date().getFullYear();
+      const m = parts[1] || (new Date().getMonth() + 1);
       const d = new Date(y, (m - 1) + (monthIndex - 1), 1);
       return `${MONTH_NAMES[d.getMonth()]}-${String(d.getFullYear()).slice(-2)}`;
     }
+    const fmt = (n) => '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN');
 
-    const chits = {
-      goa: {
-        id: 'goa',
-        name: 'Goa Trip',
-        destination: 'Goa & Gokarna',
-        startYm: '2026-09',
-        months: 13,
-        plannedMembers: 6,
-        planLocked: true,
-        planPoll: {
-          question: "Let's fix this way? 6 members • 13 months • ₹3,000/mo starting Sep-26",
-          votes: [
-            { name: 'Sanoj M', vote: 'APPROVE' },
-            { name: 'Arjun K', vote: 'APPROVE' },
-            { name: 'Meera R', vote: 'APPROVE' }
-          ],
-          status: 'LOCKED'
-        },
-        currentMonth: 4, // Dec-26
-        monthlyAmount: 3000,
-        lateFee: 150,
-        partyFund: 1950,
-        spent: 12000,
-        requiredApprovals: 2,
-        admins: 3,
-        upiId: 'tripchit.goa@okaxis',
-        members: [
-          { name: 'Sanoj M (Admin)', phone: '919876543210', paid: [1,2,3,4], upfront: [], pending: [], late: [] },
-          { name: 'Arjun K (Admin)', phone: '919876543211', paid: [1,2,3,4], upfront: [], pending: [], late: [3] },
-          { name: 'Meera R (Admin)', phone: '919876543212', paid: [1,2,3], upfront: [], pending: [4], late: [] },
-          { name: 'Kabir S', phone: '919876543213', paid: [1,2,3], upfront: [], pending: [], late: [2] },
-          { name: 'Riya P (Late Join)', phone: '919876543214', paid: [1,2,3,4], upfront: [1,2], pending: [], late: [] },
-          { name: 'Vikram D', phone: '919876543215', paid: [1,2], upfront: [], pending: [], late: [] },
-        ],
-        pendingQueue: [
-          { id: 'p1', member: 'Meera R', months: [4], amount: 3000, lateFee: 0, upfront: false, utr: '432911223344', note: 'GPay Dec-26' }
-        ],
-        withdrawals: [
-          { id: 'w1', title: 'Palolem Villa Advance', bucket: 'Main Pot', amount: 12000, approves: ['Sanoj M', 'Arjun K'], status: 'APPROVED' },
-          { id: 'w2', title: 'Sunset Catamaran Hold', bucket: 'Party Fund', amount: 1500, approves: ['Sanoj M'], status: 'PENDING' },
-        ]
-      },
-      mumbai: {
-        id: 'mumbai',
-        name: 'Mumbai Trip',
-        destination: 'Mumbai & Alibaug',
-        startYm: '2026-09',
-        months: 10,
-        plannedMembers: 4,
-        planLocked: true,
-        planPoll: {
-          question: "Let's fix this way? 4 members • 10 months • ₹2,500/mo starting Sep-26",
-          votes: [{ name: 'Sanoj M', vote: 'APPROVE' }, { name: 'Arjun K', vote: 'APPROVE' }],
-          status: 'LOCKED'
-        },
-        currentMonth: 4,
-        monthlyAmount: 2500,
-        lateFee: 100,
-        partyFund: 500,
-        spent: 0,
-        requiredApprovals: 2,
-        admins: 2,
-        upiId: 'tripchit.mum@okaxis',
-        members: [
-          { name: 'Sanoj M (Admin)', phone: '919876543210', paid: [1,2,3], upfront: [], pending: [], late: [] },
-          { name: 'Arjun K (Admin)', phone: '919876543211', paid: [1,2,3], upfront: [], pending: [4], late: [] },
-          { name: 'Devika N', phone: '919876543216', paid: [1,2,3,4], upfront: [], pending: [], late: [2] },
-          { name: 'Rohan V', phone: '919876543217', paid: [1,2], upfront: [], pending: [], late: [] },
-        ],
-        pendingQueue: [
-          { id: 'mp1', member: 'Arjun K', months: [4], amount: 2500, lateFee: 0, upfront: false, utr: '432988776655', note: 'PhonePe Dec-26' }
-        ],
-        withdrawals: []
-      }
-    };
+    let authToken = localStorage.getItem(STORAGE_TOKEN) || '';
+    let currentUser = null;
+    try {
+      const raw = localStorage.getItem(STORAGE_USER);
+      if (raw) currentUser = JSON.parse(raw);
+    } catch {}
 
-    const dealsCatalog = [
-      { id: 'd1', hotel: 'Palolem Palms Beach Resort & Villas', title: 'Palolem Beachfront Villa & Yacht', dest: 'Goa', rate: 5400, badge: '23% SQUAD DEAL', highlights: ['Private pool villa near Palolem', 'Breakfast & airport pickup'] },
-      { id: 'd2', hotel: 'Marine Drive Boutique Suites', title: 'South Mumbai & Alibaug Weekend', dest: 'Mumbai', rate: 4800, badge: '23% GROUP RATE', highlights: ['Sea-facing twin rooms', 'Mandwa jetty speed-ferry'] },
-      { id: 'd5', hotel: 'Golden Haveli & Punjab Farm Villas', title: 'Amritsar Heritage & Farmstay', dest: 'Punjab', rate: 3600, badge: '24% SQUAD STAY', highlights: ['Near Golden Temple & Wagah', 'Traditional Punjabi breakfast'] },
-      { id: 'd3', hotel: 'Kaza Ridge Stays & Camps', title: 'Spiti & Chandratal Overland', dest: 'Himachal Pradesh', rate: 3900, badge: '20% EARLY CHIT', highlights: ['4x4 Tempo Traveller', 'Boutique homestays & camps'] },
-      { id: 'd4', hotel: 'Munnar Canopy Estate Resort', title: 'Munnar Tea Estate + Houseboat', dest: 'Kerala', rate: 4200, badge: '22% WEEKEND POT', highlights: ['Private luxury houseboat', 'All breakfasts included'] }
-    ];
-
+    let authMode = 'login'; // login | signup | reset
+    let otpSent = false;
+    let chitsList = [];
+    let currentDetail = null;
+    let activePayMonths = new Set();
+    let activePayTargetMonth = 1;
+    let activeCatchupMonths = [];
+    let pendingScreenshotData = '';
     let dealsContextGroup = null;
-    let itineraryStops = [
-      { day: 1, city: 'Mumbai' },
-      { day: 2, city: 'Punjab' }
-    ];
+    let itineraryStops = [];
 
-    let currentChitId = 'goa';
-    let currentChit = chits.goa;
-    let activePayMonth = 4;
-
-    const fmt = (n) => '₹' + Math.round(n).toLocaleString('en-IN');
+    const savedTheme = localStorage.getItem(STORAGE_THEME) || 'light';
+    document.documentElement.dataset.theme = savedTheme;
+    document.getElementById('themeToggle').onclick = () => {
+      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      document.documentElement.dataset.theme = next;
+      localStorage.setItem(STORAGE_THEME, next);
+    };
 
     function showToast(msg) {
       const t = document.getElementById('toast');
       t.textContent = msg;
       t.classList.add('show');
-      setTimeout(() => t.classList.remove('show'), 2800);
+      setTimeout(() => t.classList.remove('show'), 3000);
     }
 
-    document.getElementById('themeToggle').onclick = () => {
-      const root = document.documentElement;
-      root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
-    };
+    function openModal(id) { document.getElementById(id).classList.add('open'); }
+    function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+    async function api(path, options = {}) {
+      const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+      if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
+      const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401 && authToken && !path.startsWith('/api/auth/')) {
+        doLogout();
+        throw new Error('Session expired. Please sign in again.');
+      }
+      if (!res.ok) {
+        throw new Error(data.error || `Request failed (${res.status})`);
+      }
+      return data;
+    }
+
+    function onBrandClick() {
+      if (authToken && currentUser) switchTopPage('home');
+    }
+
+    // ---------------- AUTH ----------------
+    function setAuthMode(mode) {
+      authMode = mode;
+      otpSent = false;
+      document.getElementById('authTabLogin').classList.toggle('active', mode !== 'signup');
+      document.getElementById('authTabSignup').classList.toggle('active', mode === 'signup');
+      document.getElementById('authPasswordLoginBox').style.display = mode === 'login' ? 'block' : 'none';
+      document.getElementById('authOtpBox').style.display = mode === 'login' ? 'none' : 'block';
+      document.getElementById('authOtpStep2').style.display = 'none';
+      document.getElementById('btnOtpAction').textContent = 'Send OTP';
+      document.getElementById('btnOtpChangeEmail').style.display = 'none';
+      document.getElementById('btnBackToLogin').style.display = mode === 'reset' ? 'flex' : 'none';
+      document.getElementById('authEmail').disabled = false;
+      document.getElementById('authMsgLogin').innerHTML = '';
+      document.getElementById('authMsgOtp').innerHTML = '';
+
+      if (mode === 'login') {
+        document.getElementById('authHeading').textContent = 'Welcome back';
+        document.getElementById('authSub').textContent = 'Sign in quickly with your email and password.';
+      } else if (mode === 'reset') {
+        document.getElementById('authHeading').textContent = 'Set or Reset Password';
+        document.getElementById('authSub').textContent = 'Verify your email via OTP and set a password for future logins.';
+        document.getElementById('authNewPwLabel').textContent = 'New Password (min 6 chars)';
+        document.getElementById('authSignupExtra').style.display = 'none';
+      } else {
+        document.getElementById('authHeading').textContent = 'Create Account with OTP';
+        document.getElementById('authSub').textContent = 'Verify your email once via OTP and set a password for future logins.';
+        document.getElementById('authNewPwLabel').textContent = 'Create Password (min 6 chars)';
+        document.getElementById('authSignupExtra').style.display = 'block';
+      }
+    }
+
+    function resetOtpStep() {
+      otpSent = false;
+      document.getElementById('authEmail').disabled = false;
+      document.getElementById('authOtpStep2').style.display = 'none';
+      document.getElementById('btnOtpAction').textContent = 'Send OTP';
+      document.getElementById('btnOtpChangeEmail').style.display = 'none';
+      document.getElementById('authMsgOtp').innerHTML = '';
+    }
+
+    async function doLogin() {
+      const email = document.getElementById('authEmail').value.trim();
+      const password = document.getElementById('authLoginPassword').value;
+      const msgEl = document.getElementById('authMsgLogin');
+      msgEl.innerHTML = '';
+      try {
+        const res = await api('/api/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({ email, password })
+        });
+        saveSessionAndEnter(res.token, res.user);
+      } catch (e) {
+        msgEl.innerHTML = `<div class="err-text">${escapeHtml(e.message)}</div>`;
+      }
+    }
+
+    async function handleOtpAction() {
+      const email = document.getElementById('authEmail').value.trim();
+      const msgEl = document.getElementById('authMsgOtp');
+      msgEl.innerHTML = '';
+      if (!otpSent) {
+        try {
+          const res = await api('/api/auth/request-otp', {
+            method: 'POST',
+            body: JSON.stringify({ email, purpose: authMode === 'reset' ? 'reset' : 'signup' })
+          });
+          otpSent = true;
+          document.getElementById('authEmail').disabled = true;
+          document.getElementById('authOtpStep2').style.display = 'block';
+          document.getElementById('btnOtpAction').textContent =
+            authMode === 'reset' ? 'Reset Password & Sign In' : 'Verify & Create Account';
+          document.getElementById('btnOtpChangeEmail').style.display = 'flex';
+          msgEl.innerHTML = `<div class="ok-text">${res.devOtp ? 'OTP: ' + res.devOtp : 'Verification code sent to ' + escapeHtml(email)}</div>`;
+        } catch (e) {
+          msgEl.innerHTML = `<div class="err-text">${escapeHtml(e.message)}</div>`;
+        }
+      } else {
+        const otp = document.getElementById('authOtpCode').value.trim();
+        const password = document.getElementById('authNewPassword').value;
+        const name = authMode === 'signup' ? document.getElementById('authSignupName').value.trim() : undefined;
+        const phone = authMode === 'signup' ? document.getElementById('authSignupPhone').value.trim() : undefined;
+        try {
+          const res = await api('/api/auth/verify-otp', {
+            method: 'POST',
+            body: JSON.stringify({ email, otp, password, name, phone })
+          });
+          saveSessionAndEnter(res.token, res.user);
+        } catch (e) {
+          msgEl.innerHTML = `<div class="err-text">${escapeHtml(e.message)}</div>`;
+        }
+      }
+    }
+
+    function saveSessionAndEnter(token, user) {
+      authToken = token;
+      currentUser = user;
+      localStorage.setItem(STORAGE_TOKEN, token);
+      localStorage.setItem(STORAGE_USER, JSON.stringify(user));
+      enterAuthenticatedApp();
+    }
+
+    function doLogout() {
+      authToken = '';
+      currentUser = null;
+      currentDetail = null;
+      localStorage.removeItem(STORAGE_TOKEN);
+      localStorage.removeItem(STORAGE_USER);
+      document.getElementById('topNavTabs').style.display = 'none';
+      ['page-home', 'page-detail', 'page-deals', 'page-profile'].forEach(id => {
+        document.getElementById(id).style.display = 'none';
+      });
+      document.getElementById('page-auth').style.display = 'block';
+      setAuthMode('login');
+    }
+
+    async function enterAuthenticatedApp() {
+      document.getElementById('page-auth').style.display = 'none';
+      document.getElementById('topNavTabs').style.display = 'flex';
+      populateProfile();
+      switchTopPage('home');
+    }
 
     function switchTopPage(page) {
-      ['page-home', 'page-detail', 'page-deals', 'page-profile'].forEach(id => {
+      ['page-auth', 'page-home', 'page-detail', 'page-deals', 'page-profile'].forEach(id => {
         document.getElementById(id).style.display = 'none';
       });
       ['top-home', 'top-deals', 'top-profile'].forEach(id => {
@@ -785,21 +865,159 @@
       if (page === 'home') {
         document.getElementById('page-home').style.display = 'block';
         document.getElementById('top-home').classList.add('active');
-        renderHome();
+        loadHome();
       } else if (page === 'detail') {
         document.getElementById('page-detail').style.display = 'block';
         document.getElementById('top-home').classList.add('active');
-        renderDetail();
       } else if (page === 'deals') {
         document.getElementById('page-deals').style.display = 'block';
         document.getElementById('top-deals').classList.add('active');
-        renderDeals();
+        fetchDeals();
       } else if (page === 'profile') {
         document.getElementById('page-profile').style.display = 'block';
         document.getElementById('top-profile').classList.add('active');
+        populateProfile();
       }
     }
 
+    // ---------------- HOME (REAL GROUPS) ----------------
+    async function loadHome() {
+      const groupsEl = document.getElementById('groupsList');
+      groupsEl.innerHTML = `<div class="card">Loading your Trip Chits...</div>`;
+      try {
+        const data = await api('/api/chits');
+        chitsList = data.chits || [];
+        const dues = data.duesSummary || { pastDuesCount: 0, currentPendingCount: 0 };
+        renderDuesBanner(dues);
+
+        if (chitsList.length === 0) {
+          groupsEl.innerHTML = `
+            <div class="card" style="text-align:center;padding:32px;">
+              <strong style="font-size:17px;">No Trip Chits yet</strong>
+              <p style="color:var(--muted);font-size:13.5px;margin:8px 0 16px;">Create your first Trip Chit or join one with an invite code.</p>
+              <button class="btn btn-primary" onclick="openCreateModal()">+ Create Trip Chit</button>
+            </div>`;
+          return;
+        }
+
+        groupsEl.innerHTML = `<div class="grid-2">${chitsList.map(c => {
+          const locked = c.plan_locked === 1 || c.plan_locked === true;
+          const mLbl = formatMonthLabel(c.start_year_month, c.currentMonth || 1);
+          let pillCls = 'info', pillTxt = `${mLbl} Pending`;
+          if (!locked) { pillCls = 'warning'; pillTxt = 'Plan Poll'; }
+          else if (c.myCurrentMonthStatus === 'PAID') { pillCls = 'emerald'; pillTxt = `${mLbl} Paid`; }
+          else if (c.myCurrentMonthStatus === 'PENDING_VERIFY') { pillCls = 'warning'; pillTxt = `${mLbl} Verify`; }
+          if (locked && (c.myPastDuesCount || 0) > 0) {
+            pillCls = 'danger'; pillTxt = `${c.myPastDuesCount} Past Due`;
+          }
+          const led = c.ledger || { totalCollected: 0, targetPot: 0, progressPercent: 0, partyFund: 0, available: 0 };
+          return `
+            <div class="card group-card" onclick="openGroup('${c.id}')">
+              <div style="display:flex;justify-content:space-between;align-items:start;gap:10px;">
+                <div>
+                  <strong style="font-size:17.5px;">${escapeHtml(c.name)}</strong>
+                  <div style="font-size:12.5px;color:var(--muted);margin-top:2px;">${escapeHtml(c.destination || 'Group Trip')} • ${c.activeMembers} members • ${c.total_months}M</div>
+                </div>
+                <span class="pill ${pillCls}">${pillTxt}</span>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:14px;">
+                <div><strong style="color:var(--emerald);font-size:17px;">${fmt(led.totalCollected)}</strong> <span style="color:var(--muted);font-size:13px;">/ ${fmt(led.targetPot)}</span></div>
+                <strong style="color:var(--emerald);font-size:14px;">${Number(led.progressPercent || 0).toFixed(1)}%</strong>
+              </div>
+              <div class="progress-track"><div class="progress-fill" style="width:${Math.min(100, led.progressPercent || 0)}%"></div></div>
+              <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);">
+                <span>${fmt(c.monthly_amount)}/mo • Party Fund: <strong style="color:var(--warning)">${fmt(led.partyFund)}</strong></span>
+                <span>Available: <strong style="color:var(--ink)">${fmt(led.available)}</strong></span>
+              </div>
+            </div>`;
+        }).join('')}</div>`;
+      } catch (e) {
+        groupsEl.innerHTML = `<div class="card err-text">${escapeHtml(e.message)}</div>`;
+      }
+    }
+
+    function renderDuesBanner(dues) {
+      const name = currentUser?.name || 'Traveler';
+      let cls = 'emerald', icon = '✓', title = `Hi ${name} — No dues!`, sub = 'All past and current month installments are paid.';
+      if (chitsList.length === 0) {
+        title = `Welcome, ${name}`;
+        sub = 'Create a Trip Chit or join an invite code to start saving with your squad.';
+      } else if (dues.pastDuesCount === 0 && dues.currentPendingCount > 0) {
+        cls = 'info'; icon = '⏳';
+        title = `Hi ${name} — No past dues`;
+        sub = `Current month is pending in ${dues.currentPendingCount} group${dues.currentPendingCount > 1 ? 's' : ''}. Tap a group below to pay.`;
+      } else if (dues.pastDuesCount > 0) {
+        cls = 'danger'; icon = '!';
+        title = `${dues.pastDuesCount} past due(s) pending`;
+        sub = dues.currentPendingCount > 0 ? `Plus ${dues.currentPendingCount} current month installment(s) due.` : 'Current month is clear; settle overdue installments.';
+      }
+      document.getElementById('duesBanner').innerHTML = `
+        <div class="dues-banner ${cls}">
+          <div style="width:40px;height:40px;border-radius:12px;background:rgba(0,0,0,0.08);display:grid;place-items:center;font-weight:800;font-size:17px;">${icon}</div>
+          <div>
+            <strong style="font-size:15.5px;">${escapeHtml(title)}</strong>
+            <div style="font-size:12.5px;color:var(--muted);margin-top:2px;">${escapeHtml(sub)}</div>
+          </div>
+        </div>`;
+    }
+
+    function openCreateModal() { openModal('createModal'); }
+    function openJoinModal() { openModal('joinModal'); }
+
+    async function createChitGroup() {
+      const name = document.getElementById('newChitName').value.trim();
+      const destination = document.getElementById('newChitDest').value.trim();
+      const upiId = document.getElementById('newChitUpi').value.trim();
+      const memberEmails = document.getElementById('newChitEmails').value
+        .split(',')
+        .map(s => s.trim().toLowerCase())
+        .filter(s => s.includes('@'));
+      if (!name) return showToast('Enter a Trip Name');
+
+      try {
+        const res = await api('/api/chits', {
+          method: 'POST',
+          body: JSON.stringify({
+            name,
+            destination,
+            monthlyAmount: 3000,
+            totalMonths: 13,
+            plannedMembers: Math.max(2, memberEmails.length + 1),
+            planLocked: false,
+            upiId,
+            memberEmails
+          })
+        });
+        document.getElementById('newChitName').value = '';
+        document.getElementById('newChitDest').value = '';
+        document.getElementById('newChitEmails').value = '';
+        document.getElementById('newChitUpi').value = '';
+        closeModal('createModal');
+        showToast('Trip Chit created! Finalize plan in Target Calculator.');
+        await openGroup(res.id);
+      } catch (e) {
+        showToast(e.message);
+      }
+    }
+
+    async function joinChitByCode() {
+      const inviteCode = document.getElementById('joinInviteCode').value.trim().toUpperCase();
+      if (!inviteCode) return showToast('Enter an invite code');
+      try {
+        const res = await api('/api/chits/join', {
+          method: 'POST',
+          body: JSON.stringify({ inviteCode })
+        });
+        document.getElementById('joinInviteCode').value = '';
+        closeModal('joinModal');
+        showToast('Joined Trip Chit!');
+        await openGroup(res.chitId);
+      } catch (e) {
+        showToast(e.message);
+      }
+    }
+
+    // ---------------- GROUP DETAIL ----------------
     function activateDetailTab(tabName) {
       document.querySelectorAll('#detailTabs .tab').forEach(b => {
         b.classList.toggle('active', b.dataset.dtab === tabName);
@@ -812,558 +1030,720 @@
       btn.onclick = () => activateDetailTab(btn.dataset.dtab);
     });
 
-    function computeTotals(chit) {
-      const paidCount = chit.members.reduce((s, m) => s + m.paid.length, 0);
-      const totalCollected = paidCount * chit.monthlyAmount;
-      const available = totalCollected + chit.partyFund - chit.spent;
-      const targetPot = chit.members.length * chit.months * chit.monthlyAmount;
-      const pct = Math.min(100, Math.round((totalCollected / targetPot) * 1000) / 10);
-      return { totalCollected, available, targetPot, pct };
-    }
-
-    function computeMyDues(chit) {
-      if (!chit.planLocked) return { pastDues: 0, curStatus: 'PLANNING' };
-      const me = chit.members[0];
-      let pastDues = 0;
-      for (let m = 1; m < chit.currentMonth; m++) {
-        if (!me.paid.includes(m) && !me.pending.includes(m)) pastDues++;
-      }
-      const curPaid = me.paid.includes(chit.currentMonth);
-      const curPend = me.pending.includes(chit.currentMonth);
-      const curStatus = curPaid ? 'PAID' : (curPend ? 'PENDING' : 'DUE');
-      return { pastDues, curStatus };
-    }
-
-    function renderHome() {
-      const all = Object.values(chits);
-      let totalPast = 0;
-      let curPendingGroups = 0;
-      all.forEach(c => {
-        const d = computeMyDues(c);
-        totalPast += d.pastDues;
-        if (d.curStatus === 'DUE') curPendingGroups++;
-      });
-
-      const curLabel = formatMonthLabel('2026-09', 4);
-      let cls = 'emerald', icon = '✓', title = 'Hi Sanoj M — No dues!', sub = 'All past and current month installments are paid.';
-      if (totalPast === 0 && curPendingGroups > 0) {
-        cls = 'info'; icon = '⏳'; title = 'Hi Sanoj M — No past dues';
-        sub = `Current month (${curLabel}) is pending in ${curPendingGroups} group${curPendingGroups > 1 ? 's' : ''}. Tap a group to pay.`;
-      } else if (totalPast > 0) {
-        cls = 'danger'; icon = '!'; title = `${totalPast} past due(s) pending`;
-        sub = `Plus ${curPendingGroups} current month installment(s) pending.`;
-      }
-
-      document.getElementById('duesBanner').innerHTML = `
-        <div class="dues-banner ${cls}">
-          <div style="width:40px;height:40px;border-radius:12px;background:rgba(0,0,0,0.08);display:grid;place-items:center;font-weight:800;font-size:17px;">${icon}</div>
-          <div>
-            <strong style="font-size:15.5px;">${title}</strong>
-            <div style="font-size:12.5px;color:var(--muted);margin-top:2px;">${sub}</div>
-          </div>
-        </div>
-      `;
-
-      document.getElementById('groupsList').innerHTML = all.map(chit => {
-        const tot = computeTotals(chit);
-        const dues = computeMyDues(chit);
-        const mLbl = formatMonthLabel(chit.startYm, chit.currentMonth);
-        let pillCls = 'info', pillTxt = `${mLbl} Pending`;
-        if (!chit.planLocked) { pillCls = 'warning'; pillTxt = 'Plan Poll Open'; }
-        else if (dues.curStatus === 'PAID') { pillCls = 'emerald'; pillTxt = `${mLbl} Paid`; }
-        else if (dues.curStatus === 'PENDING') { pillCls = 'warning'; pillTxt = `${mLbl} Verify`; }
-        if (chit.planLocked && dues.pastDues > 0) { pillCls = 'danger'; pillTxt = `${dues.pastDues} Past Due`; }
-
-        return `
-          <div class="card group-card" onclick="openGroup('${chit.id}')">
-            <div style="display:flex;justify-content:space-between;align-items:start;gap:10px;">
-              <div>
-                <strong style="font-size:17.5px;">${chit.name}</strong>
-                <div style="font-size:12.5px;color:var(--muted);margin-top:2px;">${chit.destination} • ${chit.members.length} members • ${chit.months}M</div>
-              </div>
-              <span class="pill ${pillCls}">${pillTxt}</span>
-            </div>
-            <div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:14px;">
-              <div><strong style="color:var(--emerald);font-size:17px;">${fmt(tot.totalCollected)}</strong> <span style="color:var(--muted);font-size:13px;">/ ${fmt(tot.targetPot)}</span></div>
-              <strong style="color:var(--emerald);font-size:14px;">${tot.pct}%</strong>
-            </div>
-            <div class="progress-track"><div class="progress-fill" style="width:${tot.pct}%"></div></div>
-            <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);">
-              <span>${fmt(chit.monthlyAmount)}/mo • Party Fund: <strong style="color:var(--warning)">${fmt(chit.partyFund)}</strong></span>
-              <span>Available: <strong style="color:var(--ink)">${fmt(tot.available)}</strong></span>
-            </div>
-          </div>
-        `;
-      }).join('');
-    }
-
-    function openGroup(id) {
-      currentChitId = id;
-      currentChit = chits[id];
+    async function openGroup(chitId) {
       switchTopPage('detail');
-      activateDetailTab(currentChit.planLocked ? 'matrix' : 'calc');
+      try {
+        const [detail, wdrData] = await Promise.all([
+          api(`/api/chits/${chitId}`),
+          api(`/api/chits/${chitId}/withdrawals`)
+        ]);
+        currentDetail = { ...detail, withdrawals: wdrData.withdrawals || [] };
+        const locked = currentDetail.chit.plan_locked === 1;
+        renderDetail();
+        activateDetailTab(locked ? 'matrix' : 'calc');
+      } catch (e) {
+        showToast(e.message);
+        switchTopPage('home');
+      }
+    }
+
+    async function refreshCurrentGroup() {
+      if (!currentDetail) return;
+      const chitId = currentDetail.chit.id;
+      const [detail, wdrData] = await Promise.all([
+        api(`/api/chits/${chitId}`),
+        api(`/api/chits/${chitId}/withdrawals`)
+      ]);
+      currentDetail = { ...detail, withdrawals: wdrData.withdrawals || [] };
+      renderDetail();
     }
 
     function renderDetail() {
-      const tot = computeTotals(currentChit);
-      const curLabel = formatMonthLabel(currentChit.startYm, currentChit.currentMonth);
-      document.getElementById('detailGroupTitle').textContent = currentChit.name;
-      document.getElementById('detailGroupSub').textContent = currentChit.planLocked
-        ? `${currentChit.destination} • ${curLabel}`
-        : `${currentChit.destination} • Planning Stage`;
+      const d = currentDetail;
+      const chit = d.chit;
+      const locked = chit.plan_locked === 1;
+      const isAdmin = d.myRole === 'ADMIN';
+      const curLabel = formatMonthLabel(chit.start_year_month, d.currentMonth);
+      const led = d.ledger;
+
+      document.getElementById('detailGroupTitle').textContent = chit.name;
+      document.getElementById('detailGroupSub').textContent = locked
+        ? `${chit.destination || 'Group Trip'} • ${curLabel}`
+        : `${chit.destination || 'Group Trip'} • Planning Stage`;
 
       const payBtn = document.getElementById('detailPayBtn');
-      payBtn.style.display = currentChit.planLocked ? 'inline-flex' : 'none';
+      payBtn.style.display = locked ? 'inline-flex' : 'none';
       payBtn.textContent = `₹ Pay ${curLabel}`;
-      payBtn.onclick = () => openPayModal(currentChit.currentMonth);
+      payBtn.onclick = () => openPayModal(d.currentMonth);
 
       const pBanner = document.getElementById('planningBanner');
-      if (!currentChit.planLocked) {
+      if (!locked) {
         pBanner.style.display = 'block';
         pBanner.innerHTML = `<div class="card" style="background:var(--warning-soft);border-color:var(--warning);display:flex;justify-content:space-between;align-items:center;gap:10px;">
-          <span style="font-size:13px;font-weight:600;">Plan is not locked yet. Adjust Target Calculator, post the Plan Poll &amp; lock it to start collecting.</span>
+          <span style="font-size:13px;font-weight:600;">Plan not locked yet. Adjust Target Calculator, post the Plan Poll &amp; lock it to activate Matrix.</span>
           <button class="btn btn-sm btn-primary" onclick="activateDetailTab('calc')">Open Plan Poll</button>
         </div>`;
       } else {
         pBanner.style.display = 'none';
       }
 
-      const pendingWdr = currentChit.withdrawals.filter(w => w.status === 'PENDING').length;
-      document.getElementById('approvalBadge').textContent = currentChit.pendingQueue.length + pendingWdr;
-      document.getElementById('verifyCountPill').textContent = `${currentChit.pendingQueue.length} pending`;
-      document.getElementById('nmLabel').textContent = `${currentChit.requiredApprovals}-of-${currentChit.admins}`;
+      const pendingContribs = (d.contributions || []).filter(c => c.status === 'PENDING_VERIFY');
+      const pendingWdr = (d.withdrawals || []).filter(w => w.status === 'PENDING');
+      const badgeTotal = pendingContribs.length + pendingWdr.length;
+      const badgeEl = document.getElementById('approvalBadge');
+      badgeEl.style.display = badgeTotal > 0 ? 'inline-block' : 'none';
+      badgeEl.textContent = badgeTotal;
+      document.getElementById('verifyCountPill').textContent = `${pendingContribs.length} pending`;
+      document.getElementById('nmLabel').textContent = `${Math.min(chit.required_approvals, Math.max(1, d.adminCount))}-of-${d.adminCount}`;
 
       document.getElementById('heroCard').innerHTML = `
         <div class="hero-top">
-          <span>TRANSPARENT POT LEDGER • ${currentChit.destination.toUpperCase()}</span>
-          <span>${currentChit.members.length} Squad • ${currentChit.months}M</span>
+          <span>TRANSPARENT POT LEDGER • ${escapeHtml((chit.destination || 'GROUP TRIP').toUpperCase())}</span>
+          <span>${d.activeMembers} Squad • ${chit.total_months}M</span>
         </div>
-        <div class="hero-balance">${fmt(tot.available)} <span style="font-size:13px;font-weight:600;opacity:0.8">Available</span></div>
+        <div class="hero-balance">${fmt(led.available)} <span style="font-size:13px;font-weight:600;opacity:0.8">Available</span></div>
         <div class="metrics-grid">
-          <div class="metric-box"><small>Total Collected</small><strong>${fmt(tot.totalCollected)}</strong></div>
-          <div class="metric-box"><small>Party Fund</small><strong>${fmt(currentChit.partyFund)}</strong></div>
-          <div class="metric-box"><small>Spent</small><strong>${fmt(currentChit.spent)}</strong></div>
-        </div>
-      `;
+          <div class="metric-box"><small>Total Collected</small><strong>${fmt(led.totalCollected)}</strong></div>
+          <div class="metric-box"><small>Party Fund</small><strong>${fmt(led.partyFund)}</strong></div>
+          <div class="metric-box"><small>Spent</small><strong>${fmt(led.spent)}</strong></div>
+        </div>`;
 
-      const milestones = [
-        { p: 25, t: 'Dates & Destination Lock' },
-        { p: 50, t: 'Flight / Train Booking Window' },
-        { p: 75, t: 'Stay & Villa Deposit' },
-        { p: 100, t: 'Full Trip Ready + Party Fund' }
-      ];
       document.getElementById('milestoneCard').innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <strong style="font-size:15px;">Milestone Unlocks</strong>
-          <strong style="color:var(--emerald);font-size:13px;">${tot.pct}% of ${fmt(tot.targetPot)}</strong>
+          <strong style="color:var(--emerald);font-size:13px;">${Number(led.progressPercent || 0).toFixed(1)}% of ${fmt(led.targetPot)}</strong>
         </div>
-        <div class="progress-track"><div class="progress-fill" style="width:${tot.pct}%"></div></div>
+        <div class="progress-track"><div class="progress-fill" style="width:${Math.min(100, led.progressPercent || 0)}%"></div></div>
         <div class="pill-row">
-          ${milestones.map(m => `<span class="pill ${tot.pct >= m.p ? 'emerald' : ''}">${tot.pct >= m.p ? '✓' : '🔒'} ${m.p}% • ${m.t}</span>`).join('')}
-        </div>
-      `;
+          ${(led.milestones || []).map(m => `<span class="pill ${m.unlocked ? 'emerald' : ''}">${m.unlocked ? '✓' : '🔒'} ${m.percent}% • ${escapeHtml(m.title)}</span>`).join('')}
+        </div>`;
 
-      // Matrix
-      const cols = Array.from({ length: currentChit.months }, (_, i) => i + 1);
+      renderMatrix(d);
+      renderLedgerEntries(d.ledgerEntries || []);
+      renderVerifyAndApprovals(pendingContribs, d.withdrawals || [], isAdmin);
+      renderCalculatorAndPoll(d, isAdmin);
+      renderRulesAndSquad(d, isAdmin);
+    }
+
+    function findCellContrib(contributions, userId, monthIndex) {
+      let fallback = null;
+      for (const c of contributions) {
+        if (c.user_id === userId && c.month_index === monthIndex) {
+          if (c.status === 'PAID' || c.status === 'PENDING_VERIFY') return c;
+          fallback = c;
+        }
+      }
+      return fallback;
+    }
+
+    function renderMatrix(d) {
+      const chit = d.chit;
+      const cols = Array.from({ length: chit.total_months }, (_, i) => i + 1);
       let html = `<table class="matrix"><thead><tr><th style="text-align:left">Member</th>`;
       cols.forEach(m => {
-        html += `<th class="${m === currentChit.currentMonth ? 'current-m' : ''}">${formatMonthLabel(currentChit.startYm, m)}</th>`;
+        html += `<th class="${m === d.currentMonth ? 'current-m' : ''}">${formatMonthLabel(chit.start_year_month, m)}</th>`;
       });
       html += `</tr></thead><tbody>`;
-      currentChit.members.forEach(mem => {
-        html += `<tr><td class="member-cell">${mem.name}</td>`;
+
+      (d.members || []).forEach(mem => {
+        const isMe = mem.user_id === currentUser.id;
+        const active = mem.status === 'ACTIVE';
+        html += `<tr><td class="member-cell" style="${active ? '' : 'text-decoration:line-through;color:var(--muted);'}">${escapeHtml(mem.name)}${isMe ? ' (You)' : ''}</td>`;
         cols.forEach(m => {
-          let cls = '', txt = '•';
-          if (mem.paid.includes(m)) {
+          const c = findCellContrib(d.contributions || [], mem.user_id, m);
+          let cls = '', txt = m <= d.currentMonth ? '•' : '-';
+          if (!active) {
+            txt = '×';
+          } else if (c && c.status === 'PAID') {
             cls = 'paid';
-            txt = (mem.upfront || []).includes(m) ? '✓↑' : (mem.late.includes(m) ? '₹+' : '✓');
-          } else if (mem.pending.includes(m)) {
-            cls = 'pending'; txt = '⏳';
-          } else if (m < currentChit.currentMonth) {
-            cls = 'overdue'; txt = '!';
-          } else if (m === currentChit.currentMonth) {
-            cls = 'due'; txt = 'Due';
+            txt = c.is_upfront === 1 ? '✓↑' : (c.late_fee_amount > 0 ? '₹+' : '✓');
+          } else if (c && c.status === 'PENDING_VERIFY') {
+            cls = 'pending';
+            txt = '⏳';
+          } else if (m < d.currentMonth) {
+            cls = 'overdue';
+            txt = '!';
+          } else if (m === d.currentMonth) {
+            cls = 'due';
+            txt = 'Due';
           }
-          html += `<td style="text-align:center"><button class="cell-btn ${cls}" onclick="onMatrixCell('${mem.name}', ${m}, '${cls}', '${mem.phone}')">${txt}</button></td>`;
+          const cStatus = c ? c.status : '';
+          html += `<td style="text-align:center"><button class="cell-btn ${cls}" onclick="onMatrixCell('${mem.user_id}', ${m}, '${cStatus}')">${txt}</button></td>`;
         });
         html += `</tr>`;
       });
       html += `</tbody></table>`;
       document.getElementById('matrixContainer').innerHTML = html;
-
-      // Admin Verify Queue
-      const vq = document.getElementById('verifyQueue');
-      vq.innerHTML = currentChit.pendingQueue.length === 0
-        ? `<div style="padding:12px;border-radius:12px;background:var(--surface-elev);color:var(--muted);font-size:13px;">All caught up! No pending UTR proofs.</div>`
-        : currentChit.pendingQueue.map(item => `
-          <div style="padding:14px;border-radius:14px;border:1px solid var(--border);background:var(--surface-elev);margin-bottom:10px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <strong>${item.member} • ${item.months.map(m => formatMonthLabel(currentChit.startYm, m)).join(', ')}</strong>
-              <span class="pill emerald">${fmt(item.amount + item.lateFee)} ${item.upfront ? '(Upfront)' : ''}</span>
-            </div>
-            <div style="font-size:13px;margin:6px 0;">UTR: <strong>${item.utr}</strong> • ${item.note}</div>
-            <div style="display:flex;gap:8px;margin-top:8px;">
-              <button class="btn btn-sm btn-primary" onclick="verifyItem('${item.id}', true)">✓ Approve Paid</button>
-              <button class="btn btn-sm" style="color:var(--danger)" onclick="verifyItem('${item.id}', false)">✕ Reject</button>
-            </div>
-          </div>
-        `).join('');
-
-      // Withdrawals
-      const wl = document.getElementById('withdrawalsList');
-      wl.innerHTML = currentChit.withdrawals.length === 0
-        ? `<div style="color:var(--muted);font-size:13px;">No withdrawal requests yet.</div>`
-        : currentChit.withdrawals.map(w => `
-          <div style="padding:12px;border-radius:12px;border:1px solid var(--border);margin-bottom:10px;background:var(--surface-elev);">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <strong>${w.title}</strong>
-              <span class="pill ${w.status === 'APPROVED' ? 'emerald' : 'warning'}">${w.status}</span>
-            </div>
-            <div style="font-size:13px;color:var(--emerald);font-weight:700;margin:4px 0;">${fmt(w.amount)} • ${w.bucket}</div>
-            <div style="font-size:12px;color:var(--muted);">Approvals: ${w.approves.length}/${currentChit.requiredApprovals} (${w.approves.join(', ')})</div>
-            ${w.status === 'PENDING' ? `<button class="btn btn-sm btn-primary" style="margin-top:8px;" onclick="approveWithdrawal('${w.id}')">Approve as Admin 2</button>` : ''}
-          </div>
-        `).join('');
-
-      renderCalculatorAndPlanPoll();
-      updateDropoutPreview();
     }
 
-    function renderCalculatorAndPlanPoll() {
-      const pill = document.getElementById('planLockPill');
-      pill.textContent = currentChit.planLocked ? '🔒 Plan Locked' : '✎ Planning';
-      pill.className = 'pill ' + (currentChit.planLocked ? 'emerald' : 'warning');
-
-      const calcBody = document.getElementById('calcBody');
-      if (currentChit.planLocked) {
-        const pot = currentChit.members.length * currentChit.months * currentChit.monthlyAmount;
-        calcBody.innerHTML = `
-          <p style="font-size:13px;color:var(--muted);">Plan is locked by Admin and synced to the Pot &amp; Matrix. Target calculator is read-only.</p>
-          <div style="padding:14px;border-radius:14px;background:var(--emerald-soft);margin-top:10px;">
-            <div style="display:flex;justify-content:space-between;"><span>Locked Target Pot</span><strong style="color:var(--emerald);font-size:20px;">${fmt(pot)}</strong></div>
-            <div style="display:flex;justify-content:space-between;margin-top:6px;font-size:13px;"><span>Per Member (${currentChit.months}M)</span><strong>${fmt(currentChit.months * currentChit.monthlyAmount)}</strong></div>
-          </div>
-          <div class="pill-row" style="margin-top:12px;">
-            <span class="pill info">${currentChit.members.length} Members</span>
-            <span class="pill info">${currentChit.months} Months</span>
-            <span class="pill emerald">${fmt(currentChit.monthlyAmount)}/mo</span>
-            <span class="pill">Starts ${formatMonthLabel(currentChit.startYm, 1)}</span>
-          </div>
-        `;
+    function onMatrixCell(userId, monthIndex, status) {
+      const d = currentDetail;
+      if (d.chit.plan_locked !== 1) return activateDetailTab('calc');
+      const mem = (d.members || []).find(m => m.user_id === userId);
+      if (!mem) return;
+      if (userId === currentUser.id && (!status || status === 'REJECTED')) {
+        openPayModal(monthIndex);
+      } else if (status === 'PENDING_VERIFY') {
+        activateDetailTab('approvals');
+      } else if (!status || status === 'REJECTED') {
+        launchWhatsApp(mem, monthIndex);
       } else {
-        calcBody.innerHTML = `
-          <p style="font-size:12.5px;color:var(--muted);">Plan members, duration &amp; monthly installment dynamically, then create the Plan Poll to lock it.</p>
-          <label>Squad Size: <span id="calcMembersVal">${currentChit.plannedMembers}</span> members</label>
-          <input type="range" min="2" max="20" value="${currentChit.plannedMembers}" id="calcMembers" oninput="updateCalc()" style="width:100%" />
-          <label>Chit Duration: <span id="calcMonthsVal">${currentChit.months}</span> months</label>
-          <input type="range" min="3" max="24" value="${currentChit.months}" id="calcMonths" oninput="updateCalc()" style="width:100%" />
-          <label>Monthly Installment: <span id="calcAmtVal">${fmt(currentChit.monthlyAmount)}</span></label>
-          <input type="range" min="1000" max="15000" step="500" value="${currentChit.monthlyAmount}" id="calcAmt" oninput="updateCalc()" style="width:100%" />
-          <label>Start Month (YYYY-MM)</label>
-          <input class="input" id="calcStartYm" value="${currentChit.startYm}" oninput="updateCalc()" />
-          <div id="calcOutput" style="margin-top:14px;padding:14px;border-radius:14px;background:var(--emerald-soft);"></div>
-          <button class="btn btn-primary" style="width:100%;justify-content:center;margin-top:14px;" onclick="createPlanPoll()">Create Plan Poll</button>
-        `;
-        updateCalc();
+        showToast(`${mem.name} — ${formatMonthLabel(d.chit.start_year_month, monthIndex)} (${status})`);
+      }
+    }
+
+    function renderLedgerEntries(entries) {
+      const el = document.getElementById('ledgerEntriesList');
+      if (entries.length === 0) {
+        el.innerHTML = `<div style="color:var(--muted);font-size:13px;">No verified entries yet.</div>`;
+        return;
+      }
+      el.innerHTML = entries.slice(0, 15).map(e => {
+        const isIn = e.direction === 'IN';
+        return `
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);">
+            <div>
+              <div style="font-size:13px;font-weight:700;">${escapeHtml(e.note || e.entry_type)}</div>
+              <div style="font-size:11.5px;color:var(--muted);">${escapeHtml(e.bucket)} • ${escapeHtml(e.actor_name || '')}</div>
+            </div>
+            <strong style="color:${isIn ? 'var(--emerald)' : 'var(--danger)'};font-size:13.5px;">${isIn ? '+' : '-'}${fmt(e.amount)}</strong>
+          </div>`;
+      }).join('');
+    }
+
+    function renderVerifyAndApprovals(pendingContribs, withdrawals, isAdmin) {
+      const vq = document.getElementById('verifyQueue');
+      if (pendingContribs.length === 0) {
+        vq.innerHTML = `<div style="padding:12px;border-radius:12px;background:var(--surface-elev);color:var(--muted);font-size:13px;">All caught up! No pending UTR proofs.</div>`;
+      } else {
+        vq.innerHTML = pendingContribs.map(item => `
+          <div style="padding:14px;border-radius:14px;border:1px solid var(--border);background:var(--surface-elev);margin-bottom:10px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong>${escapeHtml(item.member_name)} • ${formatMonthLabel(currentDetail.chit.start_year_month, item.month_index)}</strong>
+              <span class="pill emerald">${fmt(item.total_amount)} ${item.is_upfront ? '(Upfront)' : ''}</span>
+            </div>
+            <div style="font-size:13px;margin:6px 0;">UTR: <strong>${escapeHtml(item.utr_number)}</strong>${item.note ? ' • ' + escapeHtml(item.note) : ''}</div>
+            ${item.late_fee_amount > 0 ? `<div style="font-size:12px;color:var(--warning);">Includes ${fmt(item.late_fee_amount)} late fee → Party Fund</div>` : ''}
+            ${item.screenshot_data && item.screenshot_data.startsWith('data:image/') ? `<img src="${item.screenshot_data}" alt="Proof" style="max-height:160px;border-radius:10px;margin-top:8px;max-width:100%;" />` : ''}
+            ${isAdmin ? `
+              <div style="display:flex;gap:8px;margin-top:10px;">
+                <button class="btn btn-sm btn-primary" onclick="verifyContribution('${item.id}', 'APPROVE')">✓ Approve Paid</button>
+                <button class="btn btn-sm" style="color:var(--danger)" onclick="verifyContribution('${item.id}', 'REJECT')">✕ Reject</button>
+              </div>` : ''}
+          </div>`).join('');
       }
 
-      const pollBox = document.getElementById('planPollBox');
-      if (!currentChit.planPoll) {
-        pollBox.innerHTML = `<div style="padding:12px;border-radius:12px;background:var(--surface-elev);font-size:13px;color:var(--muted);">No Plan Poll yet. Adjust the Target Calculator on the left and click <strong>Create Plan Poll</strong>.</div>`;
+      const wl = document.getElementById('withdrawalsList');
+      if (withdrawals.length === 0) {
+        wl.innerHTML = `<div style="color:var(--muted);font-size:13px;">No withdrawal requests yet.</div>`;
       } else {
-        const pp = currentChit.planPoll;
+        wl.innerHTML = withdrawals.map(w => {
+          const pillCls = w.status === 'APPROVED' ? 'emerald' : (w.status === 'REJECTED' ? 'danger' : 'warning');
+          const approvers = (w.votes || []).map(v => `${v.admin_name}: ${v.decision === 'APPROVE' ? '✓' : '✕'}`).join(', ');
+          return `
+            <div style="padding:12px;border-radius:12px;border:1px solid var(--border);margin-bottom:10px;background:var(--surface-elev);">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong>${escapeHtml(w.title)}</strong>
+                <span class="pill ${pillCls}">${w.status}</span>
+              </div>
+              <div style="font-size:13px;color:var(--emerald);font-weight:700;margin:4px 0;">${fmt(w.amount)} • ${w.use_party_fund ? 'Party Fund' : 'Main Pot'} • ${escapeHtml(w.category)}</div>
+              <div style="font-size:12px;color:var(--muted);">Approvals: ${w.approveCount}/${w.required_approvals}${approvers ? ' (' + escapeHtml(approvers) + ')' : ''}</div>
+              ${isAdmin && w.status === 'PENDING' ? `
+                <div style="display:flex;gap:8px;margin-top:8px;">
+                  <button class="btn btn-sm btn-primary" onclick="voteWithdrawal('${w.id}', 'APPROVE')">Approve (${w.approveCount}/${w.required_approvals})</button>
+                  <button class="btn btn-sm" style="color:var(--danger)" onclick="voteWithdrawal('${w.id}', 'REJECT')">Reject</button>
+                </div>` : ''}
+            </div>`;
+        }).join('');
+      }
+    }
+
+    async function verifyContribution(contribId, decision) {
+      try {
+        await api(`/api/chits/${currentDetail.chit.id}/contributions/${contribId}/verify`, {
+          method: 'POST',
+          body: JSON.stringify({ decision, reason: decision === 'REJECT' ? 'UTR mismatch' : undefined })
+        });
+        showToast(decision === 'APPROVE' ? 'Payment approved!' : 'Payment rejected');
+        await refreshCurrentGroup();
+      } catch (e) {
+        showToast(e.message);
+      }
+    }
+
+    async function createWithdrawal() {
+      const title = document.getElementById('wTitle').value.trim();
+      const amount = Number(document.getElementById('wAmount').value);
+      const usePartyFund = document.getElementById('wBucket').value === 'PARTY';
+      const category = document.getElementById('wCategory').value;
+      if (!title || amount <= 0) return showToast('Enter purpose and positive amount');
+      try {
+        await api(`/api/chits/${currentDetail.chit.id}/withdrawals`, {
+          method: 'POST',
+          body: JSON.stringify({ title, amount, usePartyFund, category })
+        });
+        document.getElementById('wTitle').value = '';
+        document.getElementById('wAmount').value = '';
+        showToast('Withdrawal request submitted');
+        await refreshCurrentGroup();
+      } catch (e) {
+        showToast(e.message);
+      }
+    }
+
+    async function voteWithdrawal(wid, decision) {
+      try {
+        await api(`/api/chits/${currentDetail.chit.id}/withdrawals/${wid}/vote`, {
+          method: 'POST',
+          body: JSON.stringify({ decision })
+        });
+        showToast(`Recorded ${decision}`);
+        await refreshCurrentGroup();
+      } catch (e) {
+        showToast(e.message);
+      }
+    }
+
+    // ---------------- TARGET CALCULATOR & INITIAL PLAN POLL ----------------
+    let draftMembers = 6, draftMonths = 13, draftAmt = 3000, draftStartYm = '2026-09';
+
+    function renderCalculatorAndPoll(d, isAdmin) {
+      const chit = d.chit;
+      const locked = chit.plan_locked === 1;
+      draftMembers = Math.max(2, chit.planned_members || d.activeMembers || 2);
+      draftMonths = chit.total_months || 13;
+      draftAmt = chit.monthly_amount || 3000;
+      draftStartYm = chit.start_year_month || '2026-09';
+
+      const pill = document.getElementById('planLockPill');
+      pill.textContent = locked ? '🔒 Plan Locked' : '✎ Planning';
+      pill.className = 'pill ' + (locked ? 'emerald' : 'warning');
+
+      const calcBody = document.getElementById('calcBody');
+      if (locked) {
+        const pot = d.activeMembers * chit.total_months * chit.monthly_amount;
+        calcBody.innerHTML = `
+          <p style="font-size:13px;color:var(--muted);">This plan is locked by Admin and synced to the Pot &amp; Matrix.</p>
+          <div style="padding:14px;border-radius:14px;background:var(--emerald-soft);margin-top:10px;">
+            <div style="display:flex;justify-content:space-between;"><span>Locked Target Pot</span><strong style="color:var(--emerald);font-size:20px;">${fmt(pot)}</strong></div>
+            <div style="display:flex;justify-content:space-between;margin-top:6px;font-size:13px;"><span>Per Member (${chit.total_months}M)</span><strong>${fmt(chit.total_months * chit.monthly_amount)}</strong></div>
+          </div>
+          <div class="pill-row" style="margin-top:12px;">
+            <span class="pill info">${d.activeMembers} Members</span>
+            <span class="pill info">${chit.total_months} Months</span>
+            <span class="pill emerald">${fmt(chit.monthly_amount)}/mo</span>
+            <span class="pill">Starts ${formatMonthLabel(chit.start_year_month, 1)}</span>
+          </div>`;
+      } else {
+        calcBody.innerHTML = `
+          <p style="font-size:12.5px;color:var(--muted);">Adjust members, duration &amp; monthly installment, then create the Plan Poll to lock it.</p>
+          <label>Squad Size: <span id="calcMembersVal">${draftMembers}</span> members</label>
+          <input type="range" min="2" max="24" value="${draftMembers}" id="calcMembers" ${isAdmin ? '' : 'disabled'} oninput="updateCalcPreview()" style="width:100%" />
+          <label>Chit Duration: <span id="calcMonthsVal">${draftMonths}</span> months</label>
+          <input type="range" min="3" max="24" value="${draftMonths}" id="calcMonths" ${isAdmin ? '' : 'disabled'} oninput="updateCalcPreview()" style="width:100%" />
+          <label>Monthly Installment: <span id="calcAmtVal">${fmt(draftAmt)}</span></label>
+          <input type="range" min="500" max="20000" step="500" value="${draftAmt}" id="calcAmt" ${isAdmin ? '' : 'disabled'} oninput="updateCalcPreview()" style="width:100%" />
+          <label>Start Month (YYYY-MM)</label>
+          <input class="input" id="calcStartYm" value="${escapeHtml(draftStartYm)}" ${isAdmin ? '' : 'disabled'} oninput="updateCalcPreview()" />
+          <div id="calcOutput" style="margin-top:14px;padding:14px;border-radius:14px;background:var(--emerald-soft);"></div>
+          ${isAdmin ? `<button class="btn btn-primary" style="width:100%;justify-content:center;margin-top:14px;" onclick="createPlanPoll()">${d.planPoll ? 'Update & Re-Post Plan Poll' : 'Create Plan Poll'}</button>` : ''}`;
+        updateCalcPreview();
+      }
+
+      const pp = d.planPoll;
+      const pollBox = document.getElementById('planPollBox');
+      if (!pp) {
+        pollBox.innerHTML = `<div style="padding:12px;border-radius:12px;background:var(--surface-elev);font-size:13px;color:var(--muted);">No Plan Poll yet. Adjust the Target Calculator and click <strong>Create Plan Poll</strong>.</div>`;
+      } else {
+        const agrees = (pp.votes || []).filter(v => v.vote === 'APPROVE').length;
         pollBox.innerHTML = `
           <div style="padding:14px;border-radius:14px;border:1px solid var(--border);background:var(--surface-elev);">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
               <strong style="font-size:13.5px;">Initial Plan Poll</strong>
-              <span class="pill ${pp.status === 'LOCKED' ? 'emerald' : 'warning'}">${pp.status === 'LOCKED' ? 'LOCKED' : pp.votes.length + ' Agreed'}</span>
+              <span class="pill ${pp.status === 'LOCKED' ? 'emerald' : 'warning'}">${pp.status === 'LOCKED' ? 'LOCKED' : `${agrees}/${d.activeMembers} Agreed`}</span>
             </div>
-            <div style="font-size:13.5px;font-weight:700;margin-bottom:8px;">${pp.question}</div>
+            <div style="font-size:13.5px;font-weight:700;margin-bottom:8px;">${escapeHtml(pp.question)}</div>
             <div class="pill-row" style="margin-bottom:10px;">
-              ${pp.votes.map(v => `<span class="pill emerald">✓ ${v.name}</span>`).join('')}
+              ${(pp.votes || []).map(v => `<span class="pill ${v.vote === 'APPROVE' ? 'emerald' : 'warning'}">${v.vote === 'APPROVE' ? '✓' : '✎'} ${escapeHtml(v.voter_name)}</span>`).join('')}
             </div>
-            ${!currentChit.planLocked ? `
+            ${!locked ? `
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <button class="btn btn-sm" onclick="votePlanPoll('Arjun K')">Simulate Friend Agree</button>
-                <button class="btn btn-sm btn-dark" onclick="lockPlanNow()">🔒 Admin: Lock Plan &amp; Start Matrix</button>
-              </div>
-            ` : ''}
-          </div>
-        `;
+                <button class="btn btn-sm btn-primary" onclick="votePlanPoll('APPROVE')">✓ Agree to Plan</button>
+                <button class="btn btn-sm" onclick="votePlanPoll('CHANGE_REQUESTED')">Suggest Change</button>
+                ${isAdmin ? `<button class="btn btn-sm btn-dark" onclick="lockPlanNow()">🔒 Admin: Lock Plan &amp; Start Matrix</button>` : ''}
+              </div>` : ''}
+          </div>`;
       }
     }
 
-    function updateCalc() {
+    function updateCalcPreview() {
       const mEl = document.getElementById('calcMembers');
       if (!mEl) return;
-      const m = Number(mEl.value);
-      const mo = Number(document.getElementById('calcMonths').value);
-      const amt = Number(document.getElementById('calcAmt').value);
-      const sym = document.getElementById('calcStartYm').value || '2026-09';
-      currentChit.plannedMembers = m;
-      currentChit.months = mo;
-      currentChit.monthlyAmount = amt;
-      currentChit.startYm = sym;
-
-      document.getElementById('calcMembersVal').textContent = m;
-      document.getElementById('calcMonthsVal').textContent = mo;
-      document.getElementById('calcAmtVal').textContent = fmt(amt);
-      const pot = m * mo * amt;
+      draftMembers = Number(mEl.value);
+      draftMonths = Number(document.getElementById('calcMonths').value);
+      draftAmt = Number(document.getElementById('calcAmt').value);
+      draftStartYm = document.getElementById('calcStartYm').value.trim() || '2026-09';
+      document.getElementById('calcMembersVal').textContent = draftMembers;
+      document.getElementById('calcMonthsVal').textContent = draftMonths;
+      document.getElementById('calcAmtVal').textContent = fmt(draftAmt);
+      const pot = draftMembers * draftMonths * draftAmt;
       document.getElementById('calcOutput').innerHTML = `
         <div style="display:flex;justify-content:space-between;"><span>Total Target Pot</span><strong style="color:var(--emerald);font-size:18px;">${fmt(pot)}</strong></div>
-        <div style="display:flex;justify-content:space-between;margin-top:6px;font-size:13px;"><span>Per Member Total (${mo}M • Starts ${formatMonthLabel(sym, 1)})</span><strong>${fmt(mo * amt)}</strong></div>
-      `;
+        <div style="display:flex;justify-content:space-between;margin-top:6px;font-size:13px;"><span>Per Member (${draftMonths}M • Starts ${formatMonthLabel(draftStartYm, 1)})</span><strong>${fmt(draftMonths * draftAmt)}</strong></div>`;
     }
 
-    function createPlanPoll() {
-      const startLbl = formatMonthLabel(currentChit.startYm, 1);
-      currentChit.planPoll = {
-        question: `Let's fix this way? ${currentChit.plannedMembers} members • ${currentChit.months} months • ${fmt(currentChit.monthlyAmount)}/mo starting ${startLbl}`,
-        votes: [{ name: 'Sanoj M (Creator)', vote: 'APPROVE' }],
-        status: 'OPEN'
-      };
-      renderDetail();
-      showToast('Plan Poll posted! Creator auto-approved.');
-    }
-
-    function votePlanPoll(voterName) {
-      if (!currentChit.planPoll) return;
-      if (!currentChit.planPoll.votes.some(v => v.name === voterName)) {
-        currentChit.planPoll.votes.push({ name: voterName, vote: 'APPROVE' });
-      }
-      renderDetail();
-      showToast(`${voterName} agreed to the plan!`);
-    }
-
-    function lockPlanNow() {
-      currentChit.planLocked = true;
-      if (currentChit.planPoll) currentChit.planPoll.status = 'LOCKED';
-      renderDetail();
-      activateDetailTab('matrix');
-      showToast('Plan locked! Target calculator frozen & Pot Matrix activated.');
-    }
-
-    function openAddLateMemberModal() {
-      if (!currentChit.planLocked) {
-        showToast('Lock the plan first before adding late catch-up payments.');
-        return;
-      }
-      const pastCount = Math.max(0, currentChit.currentMonth - 1);
-      const upfrontTotal = pastCount * currentChit.monthlyAmount;
-      document.getElementById('lateCatchupPreview').innerHTML =
-        `Current month is <strong>${formatMonthLabel(currentChit.startYm, currentChit.currentMonth)}</strong>. ` +
-        `Joining now requires <strong>${pastCount} past month(s) upfront</strong> = <strong>${fmt(upfrontTotal)}</strong>.`;
-      document.getElementById('lateModal').classList.add('open');
-    }
-    function closeLateModal() { document.getElementById('lateModal').classList.remove('open'); }
-
-    function addLateJoinerUpfront() {
-      const email = document.getElementById('lateEmail').value.trim();
-      const utr = document.getElementById('lateUtr').value.trim();
-      if (!email.includes('@') || !utr) return;
-      const raw = email.split('@')[0];
-      const name = raw[0].toUpperCase() + raw.slice(1) + ' (Late Join)';
-      const pastMonths = Array.from({ length: Math.max(0, currentChit.currentMonth - 1) }, (_, i) => i + 1);
-
-      currentChit.members.push({
-        name,
-        phone: '919876543219',
-        paid: [],
-        upfront: [],
-        pending: [...pastMonths],
-        late: []
-      });
-      if (pastMonths.length > 0) {
-        currentChit.pendingQueue.push({
-          id: 'up_' + Date.now(),
-          member: name,
-          months: pastMonths,
-          amount: pastMonths.length * currentChit.monthlyAmount,
-          lateFee: 0,
-          upfront: true,
-          utr,
-          note: 'Upfront catch-up'
+    async function createPlanPoll() {
+      try {
+        await api(`/api/chits/${currentDetail.chit.id}/plan-poll`, {
+          method: 'POST',
+          body: JSON.stringify({
+            plannedMembers: draftMembers,
+            totalMonths: draftMonths,
+            monthlyAmount: draftAmt,
+            startYearMonth: draftStartYm
+          })
         });
-      }
-      closeLateModal();
-      renderDetail();
-      activateDetailTab('approvals');
-      showToast(`Added ${name} — approve upfront catch-up in Verify & Approvals!`);
-    }
-
-    function onMatrixCell(name, month, status, phone) {
-      if (!currentChit.planLocked) {
-        activateDetailTab('calc');
-        return;
-      }
-      const mLbl = formatMonthLabel(currentChit.startYm, month);
-      if (status === 'paid') showToast(`${name} paid ${mLbl}`);
-      else if (status === 'pending') activateDetailTab('approvals');
-      else if (name.startsWith('Sanoj')) openPayModal(month);
-      else {
-        const msg = encodeURIComponent(`Hi ${name}! Reminder from TripChit for ${currentChit.name} — ${mLbl} installment (${fmt(currentChit.monthlyAmount)}) is due. Pay via UPI: ${currentChit.upiId}`);
-        window.open(`https://wa.me/${phone}?text=${msg}`, '_blank');
+        showToast('Plan Poll posted!');
+        await refreshCurrentGroup();
+      } catch (e) {
+        showToast(e.message);
       }
     }
 
-    function openPayModal(month) {
-      activePayMonth = month;
-      const mLbl = formatMonthLabel(currentChit.startYm, month);
-      const isLate = month < currentChit.currentMonth;
-      const late = isLate ? currentChit.lateFee : 0;
-      const total = currentChit.monthlyAmount + late;
-      document.getElementById('payModalTitle').textContent = `Pay ${mLbl} Installment`;
+    async function votePlanPoll(vote) {
+      try {
+        await api(`/api/chits/${currentDetail.chit.id}/plan-poll/vote`, {
+          method: 'POST',
+          body: JSON.stringify({ vote })
+        });
+        showToast('Vote recorded!');
+        await refreshCurrentGroup();
+      } catch (e) {
+        showToast(e.message);
+      }
+    }
+
+    async function lockPlanNow() {
+      try {
+        await api(`/api/chits/${currentDetail.chit.id}/lock-plan`, {
+          method: 'POST',
+          body: JSON.stringify({
+            plannedMembers: draftMembers,
+            totalMonths: draftMonths,
+            monthlyAmount: draftAmt,
+            startYearMonth: draftStartYm
+          })
+        });
+        showToast('Plan locked! Pot & Matrix activated.');
+        await refreshCurrentGroup();
+        activateDetailTab('matrix');
+      } catch (e) {
+        showToast(e.message);
+      }
+    }
+
+    // ---------------- RULES & SQUAD ----------------
+    function renderRulesAndSquad(d, isAdmin) {
+      const chit = d.chit;
+      const body = document.getElementById('rulesSquadBody');
+      body.innerHTML = `
+        <div class="card" style="margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+          <div>
+            <div style="font-size:12px;color:var(--muted);">Invite Code</div>
+            <strong style="color:var(--emerald);font-size:20px;letter-spacing:1px;">${escapeHtml(chit.invite_code)}</strong>
+          </div>
+          <button class="btn btn-sm" onclick="navigator.clipboard?.writeText('${escapeHtml(chit.invite_code)}');showToast('Invite code copied')">Copy Invite Code</button>
+        </div>
+
+        ${isAdmin ? `
+          <div class="grid-2" style="margin-bottom:12px;">
+            <div class="card">
+              <strong style="font-size:15px;">Add Member by Email</strong>
+              <div style="display:flex;gap:8px;margin-top:8px;">
+                <input class="input" id="squadAddEmail" placeholder="friend@example.com" style="margin:0;" />
+                <button class="btn btn-primary" onclick="addMemberByEmail()">Add</button>
+              </div>
+              <hr style="border:none;border-top:1px solid var(--border);margin:14px 0;" />
+              <strong style="font-size:15px;">Weekly Unpaid Reminder</strong>
+              <p style="font-size:12px;color:var(--muted);margin:4px 0 10px;">Sends email + push reminder to unpaid members for current month.</p>
+              <button class="btn btn-sm" onclick="triggerReminders()">🔔 Send Reminder Now</button>
+            </div>
+            <div class="card">
+              <strong style="font-size:15px;">Chit Rules</strong>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                <div><label>Grace Days</label><input class="input" id="ruleGrace" type="number" value="${chit.grace_days}" /></div>
+                <div><label>Approvals (N-of-M)</label><input class="input" id="ruleApprovals" type="number" value="${chit.required_approvals}" /></div>
+                <div><label>Late Fee Type</label>
+                  <select id="ruleLateType">
+                    <option value="FIXED" ${chit.late_fee_type === 'FIXED' ? 'selected' : ''}>Fixed ₹</option>
+                    <option value="PERCENT" ${chit.late_fee_type === 'PERCENT' ? 'selected' : ''}>Percent %</option>
+                  </select>
+                </div>
+                <div><label>Late Fee → Party Fund</label><input class="input" id="ruleLateAmt" type="number" value="${chit.late_fee_amount}" /></div>
+              </div>
+              <label>Drop-Out Refund Policy</label>
+              <select id="ruleDropout">
+                <option value="PERCENT_DEDUCTION" ${chit.dropout_refund_policy === 'PERCENT_DEDUCTION' ? 'selected' : ''}>Deduct % to Party Fund</option>
+                <option value="FIXED_PENALTY" ${chit.dropout_refund_policy === 'FIXED_PENALTY' ? 'selected' : ''}>Fixed Penalty to Party Fund</option>
+                <option value="FORFEIT_TO_POT" ${chit.dropout_refund_policy === 'FORFEIT_TO_POT' ? 'selected' : ''}>Forfeit 100% to Party Fund</option>
+                <option value="FULL_REFUND" ${chit.dropout_refund_policy === 'FULL_REFUND' ? 'selected' : ''}>Full Refund</option>
+              </select>
+              <label>Drop-Out Deduction %</label>
+              <input class="input" id="ruleDeductPct" type="number" value="${chit.dropout_deduction_percent}" />
+              <button class="btn btn-primary" style="margin-top:12px;width:100%;justify-content:center;" onclick="saveChitRules()">Save Rules</button>
+            </div>
+          </div>` : ''}
+
+        <div class="card">
+          <strong style="font-size:15.5px;">Squad Members (${(d.members || []).length})</strong>
+          <div style="margin-top:10px;">
+            ${(d.members || []).map(m => {
+              const active = m.status === 'ACTIVE';
+              const paidCurrent = (d.contributions || []).some(c => c.user_id === m.user_id && c.month_index === d.currentMonth && c.status === 'PAID');
+              return `
+                <div style="padding:12px;border-radius:12px;border:1px solid var(--border);background:var(--surface-elev);margin-bottom:8px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <strong>${escapeHtml(m.name)}</strong>
+                    <span class="pill ${!active ? 'danger' : (m.role === 'ADMIN' ? 'emerald' : 'info')}">${active ? m.role : 'DROPPED'}</span>
+                  </div>
+                  <div style="font-size:12px;color:var(--muted);margin:3px 0 8px;">${escapeHtml(m.email)}</div>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    ${active && !paidCurrent ? `<button class="btn btn-sm" onclick="launchWhatsAppById('${m.user_id}', ${d.currentMonth})">💬 1-Tap WhatsApp Remind</button>` : ''}
+                    ${isAdmin && active && m.user_id !== currentUser.id ? `<button class="btn btn-sm" onclick="toggleMemberRole('${m.user_id}', '${m.role === 'ADMIN' ? 'MEMBER' : 'ADMIN'}')">${m.role === 'ADMIN' ? 'Demote Member' : 'Make Admin'}</button>` : ''}
+                    ${active && (isAdmin || m.user_id === currentUser.id) ? `<button class="btn btn-sm" style="color:var(--danger)" onclick="dropoutMember('${m.user_id}', '${escapeHtml(m.name)}')">Drop Out</button>` : ''}
+                  </div>
+                </div>`;
+            }).join('')}
+          </div>
+        </div>`;
+    }
+
+    async function addMemberByEmail() {
+      const email = document.getElementById('squadAddEmail').value.trim().toLowerCase();
+      if (!email.includes('@')) return showToast('Enter a valid email');
+      try {
+        await api(`/api/chits/${currentDetail.chit.id}/members`, {
+          method: 'POST',
+          body: JSON.stringify({ email })
+        });
+        document.getElementById('squadAddEmail').value = '';
+        showToast(`Added ${email} to squad`);
+        await refreshCurrentGroup();
+      } catch (e) {
+        showToast(e.message);
+      }
+    }
+
+    async function saveChitRules() {
+      try {
+        await api(`/api/chits/${currentDetail.chit.id}/rules`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            graceDays: Number(document.getElementById('ruleGrace').value),
+            requiredApprovals: Number(document.getElementById('ruleApprovals').value),
+            lateFeeType: document.getElementById('ruleLateType').value,
+            lateFeeAmount: Number(document.getElementById('ruleLateAmt').value),
+            dropoutRefundPolicy: document.getElementById('ruleDropout').value,
+            dropoutDeductionPercent: Number(document.getElementById('ruleDeductPct').value)
+          })
+        });
+        showToast('Rules saved');
+        await refreshCurrentGroup();
+      } catch (e) {
+        showToast(e.message);
+      }
+    }
+
+    async function triggerReminders() {
+      try {
+        const res = await api(`/api/chits/${currentDetail.chit.id}/remind`, { method: 'POST' });
+        showToast(`Reminded ${res.remindedCount} unpaid member(s) (Emails: ${res.emailsSent})`);
+      } catch (e) {
+        showToast(e.message);
+      }
+    }
+
+    async function toggleMemberRole(userId, nextRole) {
+      try {
+        await api(`/api/chits/${currentDetail.chit.id}/members/${userId}/role`, {
+          method: 'POST',
+          body: JSON.stringify({ role: nextRole })
+        });
+        showToast(`Role updated to ${nextRole}`);
+        await refreshCurrentGroup();
+      } catch (e) {
+        showToast(e.message);
+      }
+    }
+
+    async function dropoutMember(userId, name) {
+      if (!confirm(`Confirm drop-out for ${name}? Refund and Party Fund deduction will be calculated by the group's policy.`)) return;
+      try {
+        const res = await api(`/api/chits/${currentDetail.chit.id}/members/${userId}/dropout`, { method: 'POST' });
+        showToast(`Drop-out processed: Refund ${fmt(res.refundAmount)}, Party Fund +${fmt(res.forfeitedToPartyFund)}`);
+        await refreshCurrentGroup();
+      } catch (e) {
+        showToast(e.message);
+      }
+    }
+
+    function launchWhatsAppById(userId, monthIndex) {
+      const mem = (currentDetail.members || []).find(m => m.user_id === userId);
+      if (mem) launchWhatsApp(mem, monthIndex);
+    }
+
+    function launchWhatsApp(mem, monthIndex) {
+      const chit = currentDetail.chit;
+      const lbl = formatMonthLabel(chit.start_year_month, monthIndex);
+      const late = monthIndex === currentDetail.currentMonth ? Math.round(currentDetail.currentLateFeeInfo?.lateFee || 0) : 0;
+      const total = chit.monthly_amount + late;
+      const lateNote = late > 0 ? ` (incl. ₹${late} late fee)` : '';
+      const msg = encodeURIComponent(`Hi ${mem.name}! Reminder from TripChit for *${chit.name}* — ${lbl} installment of *₹${total}*${lateNote} is due.\n\nPay via UPI: ${chit.upi_id}`);
+      const digits = (mem.phone || '').replace(/\D/g, '');
+      const phone = digits.length === 10 ? `91${digits}` : digits;
+      window.open(phone ? `https://wa.me/${phone}?text=${msg}` : `https://wa.me/?text=${msg}`, '_blank');
+    }
+
+    // ---------------- PAY INSTALLMENT + UPFRONT CATCH-UP ----------------
+    function openPayModal(monthIndex) {
+      const d = currentDetail;
+      const chit = d.chit;
+      activePayTargetMonth = monthIndex;
+      pendingScreenshotData = '';
+      document.getElementById('payScreenshotInput').value = '';
+
+      const paidOrPend = new Set(
+        (d.contributions || [])
+          .filter(c => c.user_id === currentUser.id && (c.status === 'PAID' || c.status === 'PENDING_VERIFY'))
+          .map(c => c.month_index)
+      );
+      activeCatchupMonths = [];
+      for (let m = 1; m < d.currentMonth; m++) {
+        if (!paidOrPend.has(m)) activeCatchupMonths.push(m);
+      }
+
+      activePayMonths = new Set([monthIndex, ...activeCatchupMonths]);
+      renderPayModalState();
+      openModal('payModal');
+    }
+
+    function toggleCatchupMonth(m) {
+      if (activePayMonths.has(m)) {
+        if (activePayMonths.size > 1) activePayMonths.delete(m);
+      } else {
+        activePayMonths.add(m);
+      }
+      renderPayModalState();
+    }
+
+    function renderPayModalState() {
+      const d = currentDetail;
+      const chit = d.chit;
+      const sorted = Array.from(activePayMonths).sort((a, b) => a - b);
+      const baseSum = sorted.length * chit.monthly_amount;
+      const late = activePayMonths.has(d.currentMonth) && !activeCatchupMonths.includes(d.currentMonth)
+        ? Math.round(d.currentLateFeeInfo?.lateFee || 0)
+        : 0;
+      const total = baseSum + late;
+      const lbl = formatMonthLabel(chit.start_year_month, activePayTargetMonth);
+
+      document.getElementById('payModalTitle').textContent = sorted.length > 1
+        ? `Pay ${sorted.length} Months Upfront`
+        : `Pay ${lbl} Installment`;
       document.getElementById('payModalSub').textContent = late > 0
-        ? `${fmt(currentChit.monthlyAmount)} + ${fmt(late)} late fee (Party Fund) = ${fmt(total)}`
-        : `Amount due: ${fmt(total)}`;
-      document.getElementById('upiCopyLabel').textContent = currentChit.upiId;
-      document.getElementById('upiDeepLink').href = `upi://pay?pa=${encodeURIComponent(currentChit.upiId)}&pn=${encodeURIComponent(currentChit.name)}&am=${total}&cu=INR&tn=${encodeURIComponent(currentChit.name + ' ' + mLbl)}`;
-      document.getElementById('payModal').classList.add('open');
-    }
-    function closePayModal() { document.getElementById('payModal').classList.remove('open'); }
-    function copyUpi() { navigator.clipboard?.writeText(currentChit.upiId); showToast('Copied UPI ID'); }
+        ? `${fmt(baseSum)} + ${fmt(late)} late fee (to Party Fund) = ${fmt(total)}`
+        : `Total payable: ${fmt(total)}`;
 
-    function submitUtrProof() {
-      const utr = document.getElementById('utrInput').value.trim();
-      if (!utr) return;
-      const me = currentChit.members[0];
-      if (!me.pending.includes(activePayMonth) && !me.paid.includes(activePayMonth)) {
-        me.pending.push(activePayMonth);
-        currentChit.pendingQueue.push({
-          id: 'p_' + Date.now(),
-          member: 'Sanoj M',
-          months: [activePayMonth],
-          amount: currentChit.monthlyAmount,
-          lateFee: activePayMonth < currentChit.currentMonth ? currentChit.lateFee : 0,
-          upfront: false,
-          utr,
-          note: formatMonthLabel(currentChit.startYm, activePayMonth)
+      const cuBox = document.getElementById('payCatchupBox');
+      const allChips = Array.from(new Set([...activeCatchupMonths, activePayTargetMonth])).sort((a, b) => a - b);
+      if (activeCatchupMonths.length > 0) {
+        cuBox.style.display = 'block';
+        cuBox.innerHTML = `
+          <div style="font-size:12px;font-weight:800;color:var(--info);margin-bottom:6px;">Upfront Catch-Up Months</div>
+          <div class="pill-row">
+            ${allChips.map(m => `<button class="btn btn-sm ${activePayMonths.has(m) ? 'btn-primary' : ''}" onclick="toggleCatchupMonth(${m})">${formatMonthLabel(chit.start_year_month, m)}</button>`).join('')}
+          </div>`;
+      } else {
+        cuBox.style.display = 'none';
+      }
+
+      document.getElementById('upiCopyLabel').textContent = chit.upi_id;
+      const note = sorted.length > 1 ? `${chit.name} Upfront (${sorted.length}M)` : `${chit.name} ${lbl}`;
+      document.getElementById('upiDeepLink').href =
+        `upi://pay?pa=${encodeURIComponent(chit.upi_id)}&pn=${encodeURIComponent(chit.upi_name)}&am=${total}&cu=INR&tn=${encodeURIComponent(note)}`;
+    }
+
+    function copyUpi() {
+      navigator.clipboard?.writeText(currentDetail.chit.upi_id);
+      showToast('UPI ID copied');
+    }
+
+    function handleScreenshotSelect(event) {
+      const file = event.target.files?.[0];
+      if (!file) { pendingScreenshotData = ''; return; }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const maxW = 900;
+          const scale = img.width > maxW ? maxW / img.width : 1;
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          pendingScreenshotData = canvas.toDataURL('image/jpeg', 0.65);
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    async function submitUtrProof() {
+      const utrNumber = document.getElementById('utrInput').value.trim();
+      const note = document.getElementById('payNoteInput').value.trim();
+      if (utrNumber.length < 6) return showToast('Enter a valid UTR (min 6 chars)');
+      const monthIndices = Array.from(activePayMonths).sort((a, b) => a - b);
+      const isUpfront = activeCatchupMonths.some(m => activePayMonths.has(m));
+      try {
+        await api(`/api/chits/${currentDetail.chit.id}/contributions`, {
+          method: 'POST',
+          body: JSON.stringify({
+            monthIndices,
+            isUpfront,
+            utrNumber,
+            screenshotData: pendingScreenshotData,
+            note
+          })
         });
+        document.getElementById('utrInput').value = '';
+        document.getElementById('payNoteInput').value = '';
+        pendingScreenshotData = '';
+        closeModal('payModal');
+        showToast('UTR submitted for Admin verification!');
+        await refreshCurrentGroup();
+      } catch (e) {
+        showToast(e.message);
       }
-      closePayModal();
-      renderDetail();
-      showToast('UTR submitted to Verify & Approvals!');
     }
 
-    function verifyItem(id, approve) {
-      const idx = currentChit.pendingQueue.findIndex(x => x.id === id);
-      if (idx === -1) return;
-      const item = currentChit.pendingQueue.splice(idx, 1)[0];
-      const mem = currentChit.members.find(m => m.name.startsWith(item.member));
-      if (mem) {
-        mem.pending = mem.pending.filter(m => !item.months.includes(m));
-        if (approve) {
-          item.months.forEach(m => {
-            if (!mem.paid.includes(m)) mem.paid.push(m);
-            if (item.upfront && !mem.upfront.includes(m)) mem.upfront.push(m);
-          });
-          if (item.lateFee > 0) currentChit.partyFund += item.lateFee;
-        }
-      }
-      renderDetail();
-      showToast(approve ? `Approved ${item.member}` : `Rejected ${item.member}`);
-    }
-
-    function createWithdrawal() {
-      const title = document.getElementById('wTitle').value.trim() || 'Squad Booking';
-      const amount = Number(document.getElementById('wAmount').value) || 0;
-      const bucket = document.getElementById('wBucket').value === 'PARTY' ? 'Party Fund' : 'Main Pot';
-      if (amount <= 0) return;
-      currentChit.withdrawals.unshift({ id: 'w_' + Date.now(), title, bucket, amount, approves: ['Sanoj M'], status: 'PENDING' });
-      renderDetail();
-      showToast('Withdrawal request created');
-    }
-
-    function approveWithdrawal(id) {
-      const w = currentChit.withdrawals.find(x => x.id === id);
-      if (!w || w.status !== 'PENDING') return;
-      w.approves.push('Arjun K');
-      if (w.approves.length >= currentChit.requiredApprovals) {
-        w.status = 'APPROVED';
-        if (w.bucket === 'Party Fund') currentChit.partyFund = Math.max(0, currentChit.partyFund - w.amount);
-        else currentChit.spent += w.amount;
-      }
-      renderDetail();
-      showToast('N-of-M threshold reached — APPROVED!');
-    }
-
-    function addMemberEmailToGroup() {
-      const email = document.getElementById('addEmailInput').value.trim();
-      if (!email.includes('@')) return;
-      const name = email.split('@')[0];
-      currentChit.members.push({ name: name[0].toUpperCase() + name.slice(1), phone: '919876543219', paid: [], upfront: [], pending: [], late: [] });
-      document.getElementById('addEmailInput').value = '';
-      renderDetail();
-      showToast(`Added ${email} to ${currentChit.name}`);
-    }
-
-    function updateDropoutPreview() {
-      const pol = document.getElementById('ruleDropout').value;
-      let ref = 10200, pf = 1800;
-      if (pol === 'FIXED_PENALTY') { ref = 11500; pf = 500; }
-      if (pol === 'FORFEIT_TO_POT') { ref = 0; pf = 12000; }
-      if (pol === 'FULL_REFUND') { ref = 12000; pf = 0; }
-      document.getElementById('dropoutPreview').innerHTML = `
-        <strong>Sample Drop-Out Preview (if ₹12,000 paid):</strong><br/>
-        Refund to Member: <strong>${fmt(ref)}</strong> • Credited to Party Fund: <strong style="color:var(--warning);">${fmt(pf)}</strong>
-      `;
-    }
-
-    function openAuthModal() { document.getElementById('authModal').classList.add('open'); }
-    function closeAuthModal() { document.getElementById('authModal').classList.remove('open'); }
-    function setAuthTab(mode) {
-      document.getElementById('authTabLogin').classList.toggle('active', mode === 'login');
-      document.getElementById('authTabSignup').classList.toggle('active', mode === 'signup');
-      document.getElementById('authLoginView').style.display = mode === 'login' ? 'block' : 'none';
-      document.getElementById('authSignupView').style.display = mode === 'signup' ? 'block' : 'none';
-    }
-
-    function openCreateModal() { document.getElementById('createModal').classList.add('open'); }
-    function closeCreateModal() { document.getElementById('createModal').classList.remove('open'); }
-
-    function createChitGroup() {
-      const name = document.getElementById('newChitName').value.trim() || 'Manali Trip';
-      const dest = document.getElementById('newChitDest').value.trim() || 'Manali & Kasol';
-      const emails = document.getElementById('newChitEmails').value.split(',').map(s => s.trim()).filter(s => s.includes('@'));
-      const id = 'chit_' + Date.now();
-      const members = [{ name: 'Sanoj M (Admin)', phone: '919876543210', paid: [], upfront: [], pending: [], late: [] }];
-      emails.forEach(e => {
-        const n = e.split('@')[0];
-        members.push({ name: n[0].toUpperCase() + n.slice(1), phone: '919876543219', paid: [], upfront: [], pending: [], late: [] });
-      });
-      chits[id] = {
-        id, name, destination: dest, startYm: '2026-09', months: 13,
-        plannedMembers: Math.max(2, members.length), planLocked: false, planPoll: null,
-        currentMonth: 1, monthlyAmount: 3000, lateFee: 150, partyFund: 0, spent: 0,
-        requiredApprovals: 1, admins: 1, upiId: 'tripchit.pool@okaxis',
-        members, pendingQueue: [], withdrawals: []
-      };
-      closeCreateModal();
-      openGroup(id);
-      showToast(`Created "${name}" — plan duration & monthly amount in Target Calculator!`);
-    }
-
+    // ---------------- DEALS (REAL BACKEND + GROUP AUTO-SYNC + ITINERARY) ----------------
     function openDealsForCurrentGroup() {
-      const membersCount = currentChit.planLocked ? currentChit.members.length : currentChit.plannedMembers;
+      if (!currentDetail) return;
+      const chit = currentDetail.chit;
+      const membersCount = chit.plan_locked === 1 ? currentDetail.activeMembers : (chit.planned_members || currentDetail.activeMembers);
       const rooms = Math.max(1, Math.ceil(membersCount / 2));
-      const primaryDest = currentChit.destination.split(/[,&/]/)[0].trim();
-      dealsContextGroup = {
-        name: currentChit.name,
-        destination: currentChit.destination,
-        membersCount,
-        rooms
-      };
+      const primaryDest = (chit.destination || '').split(/[,&/]/)[0].trim();
+      dealsContextGroup = { name: chit.name, destination: chit.destination, membersCount, rooms };
       document.getElementById('dealQ').value = primaryDest;
       document.getElementById('dealGuests').value = membersCount;
       document.getElementById('dealRooms').value = rooms;
       switchTopPage('deals');
-      showToast(`Synced ${currentChit.name}: ${primaryDest} • ${membersCount} guests`);
     }
 
     function clearDealsGroupSync() {
       dealsContextGroup = null;
       document.getElementById('dealQ').value = '';
-      renderDeals();
+      fetchDeals();
     }
 
     function addItineraryStop() {
@@ -1373,70 +1753,84 @@
       itineraryStops.push({ day: itineraryStops.length + 1, city });
       inp.value = '';
       document.getElementById('dealQ').value = city;
-      renderDeals();
+      fetchDeals();
     }
 
     function selectItineraryStop(city) {
       document.getElementById('dealQ').value = city;
-      renderDeals();
+      fetchDeals();
     }
 
-    function renderDeals() {
+    function removeItineraryStop(day) {
+      itineraryStops = itineraryStops.filter(s => s.day !== day).map((s, idx) => ({ day: idx + 1, city: s.city }));
+      renderItineraryPills();
+    }
+
+    function renderItineraryPills() {
+      const q = document.getElementById('dealQ').value.trim().toLowerCase();
+      document.getElementById('itineraryStopsRow').innerHTML = itineraryStops.map(s => {
+        const active = q === s.city.toLowerCase();
+        return `<span class="pill ${active ? 'emerald' : ''}" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
+          <span onclick="selectItineraryStop('${escapeHtml(s.city)}')">Day ${s.day}: ${escapeHtml(s.city)}</span>
+          <span onclick="removeItineraryStop(${s.day})" style="opacity:0.7;">✕</span>
+        </span>`;
+      }).join('');
+    }
+
+    async function fetchDeals() {
       const banner = document.getElementById('dealsGroupSyncBanner');
       if (dealsContextGroup) {
         banner.style.display = 'block';
         banner.innerHTML = `<div class="card" style="background:var(--emerald-soft);border-color:transparent;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 16px;">
-          <strong style="color:var(--emerald);font-size:13px;">Synced from ${dealsContextGroup.name}: ${dealsContextGroup.destination} • ${dealsContextGroup.membersCount} members (${dealsContextGroup.rooms} rooms)</strong>
-          <button class="btn btn-sm" onclick="clearDealsGroupSync()">Show All</button>
+          <strong style="color:var(--emerald);font-size:13px;">Synced from ${escapeHtml(dealsContextGroup.name)}: ${escapeHtml(dealsContextGroup.destination || 'Trip')} • ${dealsContextGroup.membersCount} members (${dealsContextGroup.rooms} rooms)</strong>
+          <button class="btn btn-sm" onclick="clearDealsGroupSync()">Clear</button>
         </div>`;
       } else {
         banner.style.display = 'none';
       }
+      renderItineraryPills();
 
-      const q = document.getElementById('dealQ').value.trim().toLowerCase();
-      const qTokens = q.split(/[\s,&/+-]+/).filter(t => t.length >= 3);
-
-      document.getElementById('itineraryStopsRow').innerHTML = itineraryStops.map(s => {
-        const active = q === s.city.toLowerCase();
-        return `<button class="btn btn-sm ${active ? 'btn-primary' : ''}" onclick="selectItineraryStop('${s.city}')">Day ${s.day}: ${s.city}</button>`;
-      }).join('');
-
-      const checkIn = Date.parse(document.getElementById('dealIn').value);
-      const checkOut = Date.parse(document.getElementById('dealOut').value);
+      const q = document.getElementById('dealQ').value.trim();
+      const checkIn = document.getElementById('dealIn').value;
+      const checkOut = document.getElementById('dealOut').value;
       const guests = Math.max(1, Number(document.getElementById('dealGuests').value) || 2);
       const rooms = Math.max(1, Number(document.getElementById('dealRooms').value) || 1);
-      const nights = (!Number.isNaN(checkIn) && !Number.isNaN(checkOut) && checkOut > checkIn)
-        ? Math.max(1, Math.round((checkOut - checkIn) / 86400000))
-        : 3;
 
-      const list = dealsCatalog.filter(d => {
-        if (!q) return true;
-        const hay = `${d.dest} ${d.hotel} ${d.title}`.toLowerCase();
-        return hay.includes(q) || qTokens.some(tok => hay.includes(tok));
-      });
+      const params = new URLSearchParams({ guests: String(guests), rooms: String(rooms) });
+      if (q) params.set('q', q);
+      if (checkIn) params.set('checkIn', checkIn);
+      if (checkOut) params.set('checkOut', checkOut);
 
-      document.getElementById('dealsContainer').innerHTML = list.length === 0
-        ? `<div class="card">No matching stays found.</div>`
-        : list.map(d => {
-            const stayTotal = d.rate * rooms * nights;
-            const perGuest = Math.round(stayTotal / guests);
-            return `
-              <div class="card">
-                <div class="pill-row" style="margin-bottom:8px;">
-                  <span class="pill emerald">${d.badge}</span>
-                  <span class="pill info">${nights}N • ${rooms} Rooms • ${guests} Guests</span>
-                </div>
-                <strong style="font-size:16px;">${d.hotel}</strong>
-                <div style="font-size:12.5px;color:var(--muted);margin:4px 0 10px;">${d.dest} • ${d.title}</div>
-                <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:10px;">
-                  <strong style="font-size:20px;color:var(--emerald);">${fmt(stayTotal)}</strong>
-                  <span style="font-size:12.5px;color:var(--muted);">total (${fmt(perGuest)}/guest)</span>
-                </div>
-                <div style="font-size:12.5px;margin-bottom:12px;">${d.highlights.map(h => `✓ ${h}`).join(' &nbsp; ')}</div>
-                <button class="btn btn-primary btn-sm" onclick="startChitFromDeal('${d.dest}')">Start Chit for this Stay</button>
-              </div>
-            `;
-          }).join('');
+      const container = document.getElementById('dealsContainer');
+      container.innerHTML = `<div class="card">Searching stays...</div>`;
+      try {
+        const data = await api(`/api/deals?${params.toString()}`);
+        const list = data.deals || [];
+        if (list.length === 0) {
+          container.innerHTML = `<div class="card">No matching stays found.</div>`;
+          return;
+        }
+        container.innerHTML = list.map(d => `
+          <div class="card">
+            <div class="pill-row" style="margin-bottom:8px;">
+              <span class="pill emerald">${escapeHtml(d.discountBadge || 'DEAL')}</span>
+              <span class="pill info">${d.searchNights || 3}N • ${d.searchRooms || rooms} Rooms • ${d.searchGuests || guests} Guests</span>
+            </div>
+            <strong style="font-size:16px;">${escapeHtml(d.hotelName || d.title)}</strong>
+            <div style="font-size:12.5px;color:var(--muted);margin:4px 0 10px;">${escapeHtml(d.destination)} • ${escapeHtml(d.title)}</div>
+            <div style="display:flex;align-items:baseline;gap:8px;margin-bottom:10px;">
+              <strong style="font-size:20px;color:var(--emerald);">${fmt(d.estimatedStayTotal)}</strong>
+              <span style="font-size:12.5px;color:var(--muted);">total (${fmt(d.estimatedPerGuest)}/guest)</span>
+            </div>
+            <div style="font-size:12.5px;margin-bottom:12px;">${(d.highlights || []).map(h => `✓ ${escapeHtml(h)}`).join(' &nbsp; ')}</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <a class="btn btn-sm" href="${escapeHtml(d.url)}" target="_blank" rel="noreferrer">Book Hotel ↗</a>
+              <button class="btn btn-primary btn-sm" onclick="startChitFromDeal('${escapeHtml(d.destination)}')">Start Chit for this Stay</button>
+            </div>
+          </div>`).join('');
+      } catch (e) {
+        container.innerHTML = `<div class="card err-text">${escapeHtml(e.message)}</div>`;
+      }
     }
 
     function startChitFromDeal(dest) {
@@ -1445,7 +1839,67 @@
       openCreateModal();
     }
 
-    renderHome();
+    // ---------------- PROFILE ----------------
+    function populateProfile() {
+      if (!currentUser) return;
+      document.getElementById('profileAvatar').textContent = (currentUser.name || 'T')[0].toUpperCase();
+      document.getElementById('profileHeaderName').textContent = currentUser.name || '';
+      document.getElementById('profileHeaderEmail').textContent = currentUser.email || '';
+      document.getElementById('profileName').value = currentUser.name || '';
+      document.getElementById('profilePhone').value = currentUser.phone || '';
+      document.getElementById('profileUpi').value = currentUser.upi_id || '';
+    }
+
+    async function saveProfile() {
+      try {
+        const res = await api('/api/auth/me', {
+          method: 'PATCH',
+          body: JSON.stringify({
+            name: document.getElementById('profileName').value.trim(),
+            phone: document.getElementById('profilePhone').value.trim(),
+            upiId: document.getElementById('profileUpi').value.trim()
+          })
+        });
+        currentUser = res.user;
+        localStorage.setItem(STORAGE_USER, JSON.stringify(currentUser));
+        populateProfile();
+        showToast('Profile saved!');
+      } catch (e) {
+        showToast(e.message);
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    // ---------------- BOOTSTRAP ----------------
+    (async function init() {
+      const today = new Date();
+      const d1 = new Date(today.getTime() + 30 * 86400000).toISOString().slice(0, 10);
+      const d2 = new Date(today.getTime() + 33 * 86400000).toISOString().slice(0, 10);
+      document.getElementById('dealIn').value = d1;
+      document.getElementById('dealOut').value = d2;
+
+      if (authToken) {
+        try {
+          const me = await api('/api/auth/me');
+          currentUser = me.user;
+          localStorage.setItem(STORAGE_USER, JSON.stringify(currentUser));
+          enterAuthenticatedApp();
+          return;
+        } catch {
+          doLogout();
+          return;
+        }
+      }
+      doLogout();
+    })();
   </script>
 </body>
 </html>
