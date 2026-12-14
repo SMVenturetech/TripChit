@@ -128,6 +128,7 @@ interface HotellookCacheItem {
 interface HotellookLookupResponse {
   status?: string;
   results?: {
+    locations?: Array<{ id?: string; cityName?: string; fullName?: string }>;
     hotels?: Array<{ id?: string; label?: string; locationName?: string; fullName?: string }>;
   };
 }
@@ -159,19 +160,54 @@ dealsRoutes.get('/', async (c) => {
   const searchCity = (qTokens[0] ? rawQuery.split(/[,&/]/)[0].trim() : rawQuery) || 'Goa';
 
   let liveDeals: TripDeal[] = [];
+  let lookupHotels: Array<{ id?: string; label?: string; locationName?: string; fullName?: string }> = [];
+  let resolvedLocationId = '';
+  let resolvedCityName = searchCity;
   let source = 'curated-affiliate';
 
+  // Step 1: Resolve city locationId and matching hotel names via Hotellook lookup
+  if (rawQuery.length >= 2) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4500);
+      const lookupUrl = new URL('https://engine.hotellook.com/api/v2/lookup.json');
+      lookupUrl.searchParams.set('query', searchCity);
+      lookupUrl.searchParams.set('lang', 'en');
+      lookupUrl.searchParams.set('lookFor', 'both');
+      lookupUrl.searchParams.set('limit', '8');
+      if (tpToken) lookupUrl.searchParams.set('token', tpToken);
+
+      const res = await fetch(lookupUrl.toString(), { signal: controller.signal });
+      clearTimeout(timer);
+      if (res.ok) {
+        const body = (await res.json()) as HotellookLookupResponse;
+        const locs = body.results?.locations ?? [];
+        if (locs.length > 0 && locs[0].id) {
+          resolvedLocationId = String(locs[0].id);
+          resolvedCityName = locs[0].cityName || locs[0].fullName || searchCity;
+        }
+        lookupHotels = body.results?.hotels ?? [];
+      }
+    } catch {
+      // Continue to cache/fallback
+    }
+  }
+
+  // Step 2: Fetch live INR hotel prices from Hotellook cache using resolved locationId
   if (tpToken && rawQuery.length >= 2) {
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 5000);
       const cacheUrl = new URL('https://engine.hotellook.com/api/v2/cache.json');
-      cacheUrl.searchParams.set('location', searchCity);
+      if (resolvedLocationId) {
+        cacheUrl.searchParams.set('locationId', resolvedLocationId);
+      } else {
+        cacheUrl.searchParams.set('location', searchCity);
+      }
       cacheUrl.searchParams.set('checkIn', checkIn);
       cacheUrl.searchParams.set('checkOut', checkOut);
       cacheUrl.searchParams.set('currency', 'INR');
       cacheUrl.searchParams.set('limit', '10');
-      cacheUrl.searchParams.set('adultsCount', String(guests));
       cacheUrl.searchParams.set('token', tpToken);
 
       const res = await fetch(cacheUrl.toString(), { signal: controller.signal });
@@ -185,7 +221,7 @@ dealsRoutes.get('/', async (c) => {
             .map((it) => {
               const totalStay = Math.round((it.priceAvg ?? it.priceFrom ?? 12000) * rooms);
               const perNight = Math.max(1500, Math.round(totalStay / (nights * rooms)));
-              const locName = it.location?.name || searchCity;
+              const locName = it.location?.name || resolvedCityName;
               const stars = it.stars ? `${it.stars}★` : 'Hotel';
               return {
                 id: `tp-${it.hotelId ?? crypto.randomUUID().slice(0, 8)}`,
@@ -218,60 +254,39 @@ dealsRoutes.get('/', async (c) => {
         }
       }
     } catch {
-      // Fallback to lookup or curated list
+      // Fallback to lookupHotels or curated list
     }
   }
 
-  // Secondary live autocomplete lookup for any city/hotel name worldwide
-  if (liveDeals.length === 0 && rawQuery.length >= 2) {
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 4500);
-      const lookupUrl = new URL('https://engine.hotellook.com/api/v2/lookup.json');
-      lookupUrl.searchParams.set('query', searchCity);
-      lookupUrl.searchParams.set('lang', 'en');
-      lookupUrl.searchParams.set('lookFor', 'hotel');
-      lookupUrl.searchParams.set('limit', '6');
-      if (tpToken) lookupUrl.searchParams.set('token', tpToken);
-
-      const res = await fetch(lookupUrl.toString(), { signal: controller.signal });
-      clearTimeout(timer);
-      if (res.ok) {
-        const body = (await res.json()) as HotellookLookupResponse;
-        const hotels = body.results?.hotels ?? [];
-        if (hotels.length > 0) {
-          source = 'travelpayouts-lookup';
-          liveDeals = hotels.map((h, i) => ({
-            id: `tpl-${h.id ?? i}`,
-            title: `Live Search • ${h.locationName ?? searchCity}`,
-            hotelName: h.label ?? h.fullName ?? `Hotel in ${searchCity}`,
-            destination: h.locationName ?? searchCity,
-            duration: `${nights}N / ${nights + 1}D`,
-            pricePerNightPerRoom: 4200 + i * 400,
-            pricePerPerson: Math.round(((4200 + i * 400) * rooms * nights) / guests),
-            originalPricePerPerson: Math.round((((4200 + i * 400) * 1.2) * rooms * nights) / guests),
-            discountBadge: 'AFFILIATE DEAL',
-            maxGuestsPerRoom: 3,
-            minMembers: guests,
-            highlights: [
-              `Live match for "${searchCity}"`,
-              `Tap Book to view real-time prices for ${checkIn}`,
-            ],
-            url: buildAffiliateSearchUrl({
-              destination: h.locationName ?? searchCity,
-              checkIn,
-              checkOut,
-              guests,
-              rooms,
-              marker,
-              hotelId: h.id,
-            }),
-          }));
-        }
-      }
-    } catch {
-      // Fall through to curated + dynamic search link
-    }
+  // Step 3: If cache returned empty, use lookupHotels matches if any
+  if (liveDeals.length === 0 && lookupHotels.length > 0) {
+    source = 'travelpayouts-lookup';
+    liveDeals = lookupHotels.map((h, i) => ({
+      id: `tpl-${h.id ?? i}`,
+      title: `Live Search • ${h.locationName ?? resolvedCityName}`,
+      hotelName: h.label ?? h.fullName ?? `Hotel in ${resolvedCityName}`,
+      destination: h.locationName ?? resolvedCityName,
+      duration: `${nights}N / ${nights + 1}D`,
+      pricePerNightPerRoom: 4200 + i * 400,
+      pricePerPerson: Math.round(((4200 + i * 400) * rooms * nights) / guests),
+      originalPricePerPerson: Math.round((((4200 + i * 400) * 1.2) * rooms * nights) / guests),
+      discountBadge: 'AFFILIATE DEAL',
+      maxGuestsPerRoom: 3,
+      minMembers: guests,
+      highlights: [
+        `Live match for "${searchCity}"`,
+        `Tap Book to view real-time prices for ${checkIn}`,
+      ],
+      url: buildAffiliateSearchUrl({
+        destination: h.locationName ?? resolvedCityName,
+        checkIn,
+        checkOut,
+        guests,
+        rooms,
+        marker,
+        hotelId: h.id,
+      }),
+    }));
   }
 
   const baseList =
@@ -341,6 +356,7 @@ dealsRoutes.get('/', async (c) => {
 
   return c.json({
     source,
+    hasToken: Boolean(tpToken),
     marker,
     query: { q: rawQuery, checkIn, checkOut, guests, rooms, nights },
     deals: enriched,
