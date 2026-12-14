@@ -27,10 +27,10 @@ const FALLBACK_CURATED_DEALS: TripDeal[] = [
     pricePerNightPerRoom: 5400,
     pricePerPerson: 18500,
     originalPricePerPerson: 24000,
-    discountBadge: '23% SQUAD DEAL',
+    discountBadge: 'SQUAD PICK',
     maxGuestsPerRoom: 3,
     minMembers: 4,
-    highlights: ['Private pool villa near Palolem', 'Breakfast & airport pickup', 'Sunset catamaran pass'],
+    highlights: ['Private pool villa near Palolem', 'Est. group budget • Tap Book for live rates'],
     url: 'https://search.hotellook.com/hotels?destination=Goa&currency=INR',
   },
   {
@@ -42,10 +42,10 @@ const FALLBACK_CURATED_DEALS: TripDeal[] = [
     pricePerNightPerRoom: 4800,
     pricePerPerson: 9200,
     originalPricePerPerson: 12000,
-    discountBadge: '23% GROUP RATE',
+    discountBadge: 'SQUAD PICK',
     maxGuestsPerRoom: 2,
     minMembers: 4,
-    highlights: ['Sea-facing twin rooms', 'Mandwa jetty speed-ferry', 'Breakfast included'],
+    highlights: ['Sea-facing twin rooms', 'Est. group budget • Tap Book for live rates'],
     url: 'https://search.hotellook.com/hotels?destination=Mumbai&currency=INR',
   },
   {
@@ -57,10 +57,10 @@ const FALLBACK_CURATED_DEALS: TripDeal[] = [
     pricePerNightPerRoom: 3600,
     pricePerPerson: 7800,
     originalPricePerPerson: 10200,
-    discountBadge: '24% SQUAD STAY',
+    discountBadge: 'SQUAD PICK',
     maxGuestsPerRoom: 3,
     minMembers: 4,
-    highlights: ['Near Golden Temple & Wagah', 'Traditional Punjabi breakfast', 'Private courtyard suites'],
+    highlights: ['Near Golden Temple & Wagah', 'Est. group budget • Tap Book for live rates'],
     url: 'https://search.hotellook.com/hotels?destination=Amritsar&currency=INR',
   },
   {
@@ -72,10 +72,10 @@ const FALLBACK_CURATED_DEALS: TripDeal[] = [
     pricePerNightPerRoom: 3900,
     pricePerPerson: 22900,
     originalPricePerPerson: 28500,
-    discountBadge: '20% EARLY CHIT',
+    discountBadge: 'SQUAD PICK',
     maxGuestsPerRoom: 2,
     minMembers: 6,
-    highlights: ['4x4 Tempo Traveller', 'Boutique homestays & camps', 'Oxygen & guide support'],
+    highlights: ['Boutique homestays & camps', 'Est. group budget • Tap Book for live rates'],
     url: 'https://search.hotellook.com/hotels?destination=Manali&currency=INR',
   },
   {
@@ -87,10 +87,10 @@ const FALLBACK_CURATED_DEALS: TripDeal[] = [
     pricePerNightPerRoom: 4200,
     pricePerPerson: 12400,
     originalPricePerPerson: 15900,
-    discountBadge: '22% WEEKEND POT',
+    discountBadge: 'SQUAD PICK',
     maxGuestsPerRoom: 3,
     minMembers: 4,
-    highlights: ['Private luxury houseboat', 'Kolukkumalai sunrise jeep', 'All breakfasts included'],
+    highlights: ['Hill & backwater stays', 'Est. group budget • Tap Book for live rates'],
     url: 'https://search.hotellook.com/hotels?destination=Munnar&currency=INR',
   },
 ];
@@ -102,7 +102,6 @@ function buildAffiliateSearchUrl(params: {
   guests: number;
   rooms: number;
   marker: string;
-  hotelId?: string | number;
 }): string {
   const url = new URL('https://search.hotellook.com/hotels');
   url.searchParams.set('destination', params.destination || 'Goa');
@@ -112,25 +111,48 @@ function buildAffiliateSearchUrl(params: {
   url.searchParams.set('rooms', String(params.rooms));
   url.searchParams.set('currency', 'INR');
   if (params.marker) url.searchParams.set('marker', params.marker);
-  if (params.hotelId) url.searchParams.set('hotelId', String(params.hotelId));
   return url.toString();
 }
 
-interface HotellookCacheItem {
-  hotelId?: number;
-  hotelName?: string;
-  stars?: number;
-  priceFrom?: number;
-  priceAvg?: number;
-  location?: { name?: string; country?: string };
+interface NominatimPlace {
+  lat?: string;
+  lon?: string;
+  name?: string;
+  display_name?: string;
 }
 
-interface HotellookLookupResponse {
-  status?: string;
-  results?: {
-    locations?: Array<{ id?: string; cityName?: string; fullName?: string }>;
-    hotels?: Array<{ id?: string; label?: string; locationName?: string; fullName?: string }>;
-  };
+interface OverpassElement {
+  id?: number;
+  tags?: Record<string, string>;
+}
+
+const OSM_HEADERS = {
+  'User-Agent': 'TripChit/1.0 (https://smventuretech.com)',
+  Accept: 'application/json',
+};
+
+function formatTourismType(raw?: string): string {
+  switch (raw) {
+    case 'resort':
+      return 'Resort';
+    case 'guest_house':
+      return 'Guest House';
+    case 'hostel':
+      return 'Hostel';
+    default:
+      return 'Hotel';
+  }
+}
+
+function estimateNightlyByType(tourism?: string, starsRaw?: string): number {
+  const stars = Number(starsRaw ?? 0);
+  if (stars >= 5) return 7500;
+  if (stars === 4) return 5200;
+  if (stars === 3) return 3800;
+  if (tourism === 'resort') return 4800;
+  if (tourism === 'guest_house') return 2600;
+  if (tourism === 'hostel') return 1500;
+  return 3500;
 }
 
 export const dealsRoutes = new Hono<{ Bindings: AppBindings; Variables: AppVariables }>();
@@ -156,180 +178,144 @@ dealsRoutes.get('/', async (c) => {
   }
 
   const marker = (c.env.TRAVELPAYOUTS_MARKER ?? '822326').trim();
-  const tpToken = (c.env.TRAVELPAYOUTS_TOKEN ?? '').trim();
   const searchCity = (qTokens[0] ? rawQuery.split(/[,&/]/)[0].trim() : rawQuery) || 'Goa';
 
-  let liveDeals: TripDeal[] = [];
-  let lookupHotels: Array<{ id?: string; label?: string; locationName?: string; fullName?: string }> = [];
-  let resolvedLocationId = '';
-  let resolvedCityName = searchCity;
+  let liveHotels: TripDeal[] = [];
   let source = 'curated-affiliate';
+  let resolvedCity = searchCity;
 
-  // Step 1: Resolve city locationId and matching hotel names via Hotellook lookup
+  // Free-tier live hotel directory via OpenStreetMap Nominatim + Overpass
   if (rawQuery.length >= 2) {
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 4500);
-      const lookupUrl = new URL('https://engine.hotellook.com/api/v2/lookup.json');
-      lookupUrl.searchParams.set('query', searchCity);
-      lookupUrl.searchParams.set('lang', 'en');
-      lookupUrl.searchParams.set('lookFor', 'both');
-      lookupUrl.searchParams.set('limit', '8');
-      if (tpToken) lookupUrl.searchParams.set('token', tpToken);
+      const nomCtrl = new AbortController();
+      const nomTimer = setTimeout(() => nomCtrl.abort(), 3500);
+      const nomUrl = new URL('https://nominatim.openstreetmap.org/search');
+      nomUrl.searchParams.set('q', searchCity);
+      nomUrl.searchParams.set('format', 'jsonv2');
+      nomUrl.searchParams.set('limit', '1');
 
-      const res = await fetch(lookupUrl.toString(), { signal: controller.signal });
-      clearTimeout(timer);
-      if (res.ok) {
-        const body = (await res.json()) as HotellookLookupResponse;
-        const locs = body.results?.locations ?? [];
-        if (locs.length > 0 && locs[0].id) {
-          resolvedLocationId = String(locs[0].id);
-          resolvedCityName = locs[0].cityName || locs[0].fullName || searchCity;
-        }
-        lookupHotels = body.results?.hotels ?? [];
-      }
-    } catch {
-      // Continue to cache/fallback
-    }
-  }
+      const nomRes = await fetch(nomUrl.toString(), {
+        signal: nomCtrl.signal,
+        headers: OSM_HEADERS,
+      });
+      clearTimeout(nomTimer);
 
-  // Step 2: Fetch live INR hotel prices from Hotellook cache using resolved locationId
-  if (tpToken && rawQuery.length >= 2) {
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 5000);
-      const cacheUrl = new URL('https://engine.hotellook.com/api/v2/cache.json');
-      if (resolvedLocationId) {
-        cacheUrl.searchParams.set('locationId', resolvedLocationId);
-      } else {
-        cacheUrl.searchParams.set('location', searchCity);
-      }
-      cacheUrl.searchParams.set('checkIn', checkIn);
-      cacheUrl.searchParams.set('checkOut', checkOut);
-      cacheUrl.searchParams.set('currency', 'INR');
-      cacheUrl.searchParams.set('limit', '10');
-      cacheUrl.searchParams.set('token', tpToken);
+      if (nomRes.ok) {
+        const places = (await nomRes.json()) as NominatimPlace[];
+        const place = places[0];
+        if (place?.lat && place?.lon) {
+          resolvedCity = place.name || searchCity;
+          const ovQuery = `[out:json][timeout:6];(node["tourism"~"hotel|resort|guest_house|hostel"]["name"](around:18000,${place.lat},${place.lon});way["tourism"~"hotel|resort|guest_house|hostel"]["name"](around:18000,${place.lat},${place.lon}););out center 12;`;
+          const ovCtrl = new AbortController();
+          const ovTimer = setTimeout(() => ovCtrl.abort(), 5000);
+          const ovRes = await fetch('https://overpass-api.de/api/interpreter', {
+            method: 'POST',
+            signal: ovCtrl.signal,
+            headers: {
+              ...OSM_HEADERS,
+              'Content-Type': 'application/x-www-form-urlencoded',
+            },
+            body: `data=${encodeURIComponent(ovQuery)}`,
+          });
+          clearTimeout(ovTimer);
 
-      const res = await fetch(cacheUrl.toString(), { signal: controller.signal });
-      clearTimeout(timer);
-      if (res.ok) {
-        const items = (await res.json()) as HotellookCacheItem[];
-        if (Array.isArray(items) && items.length > 0) {
-          source = 'travelpayouts-hotellook';
-          liveDeals = items
-            .filter((it) => it.hotelName && (it.priceAvg || it.priceFrom))
-            .map((it) => {
-              const totalStay = Math.round((it.priceAvg ?? it.priceFrom ?? 12000) * rooms);
-              const perNight = Math.max(1500, Math.round(totalStay / (nights * rooms)));
-              const locName = it.location?.name || resolvedCityName;
-              const stars = it.stars ? `${it.stars}★` : 'Hotel';
-              return {
-                id: `tp-${it.hotelId ?? crypto.randomUUID().slice(0, 8)}`,
-                title: `${stars} Stay in ${locName}`,
-                hotelName: it.hotelName || `Stay in ${locName}`,
-                destination: locName,
+          if (ovRes.ok) {
+            const ovBody = (await ovRes.json()) as { elements?: OverpassElement[] };
+            const seen = new Set<string>();
+            const elements = ovBody.elements ?? [];
+            for (const el of elements) {
+              const tags = el.tags ?? {};
+              const name = (tags.name ?? '').trim();
+              if (!name) continue;
+              const key = name.toLowerCase();
+              if (seen.has(key)) continue;
+              seen.add(key);
+
+              const kind = formatTourismType(tags.tourism);
+              const stars = tags.stars ? `${tags.stars}★ ` : '';
+              const area = tags['addr:city'] || tags['addr:suburb'] || tags['addr:street'] || resolvedCity;
+              const nightly = estimateNightlyByType(tags.tourism, tags.stars);
+              const estTotal = nightly * rooms * nights;
+
+              liveHotels.push({
+                id: `osm-${el.id ?? seen.size}`,
+                title: `${stars}${kind} in ${area}`,
+                hotelName: name,
+                destination: resolvedCity,
                 duration: `${nights}N / ${nights + 1}D`,
-                pricePerNightPerRoom: perNight,
-                pricePerPerson: Math.round(totalStay / guests),
-                originalPricePerPerson: Math.round((totalStay * 1.18) / guests),
-                discountBadge: `${stars} LIVE RATE`,
+                pricePerNightPerRoom: nightly,
+                pricePerPerson: Math.round(estTotal / guests),
+                originalPricePerPerson: Math.round((estTotal * 1.15) / guests),
+                discountBadge: `${stars}${kind.toUpperCase()}`,
                 maxGuestsPerRoom: 3,
                 minMembers: guests,
                 highlights: [
-                  `Verified rate for ${checkIn} to ${checkOut}`,
-                  `${rooms} room(s) • ${guests} guest(s)`,
-                  'Instant affiliate booking redirect',
+                  `Check live rates for ${checkIn} to ${checkOut}`,
+                  `${rooms} room(s) • ${guests} guest(s) (est. budget)`,
                 ],
                 url: buildAffiliateSearchUrl({
-                  destination: locName,
+                  destination: `${name}, ${resolvedCity}`,
                   checkIn,
                   checkOut,
                   guests,
                   rooms,
                   marker,
-                  hotelId: it.hotelId,
                 }),
-              };
-            });
+              });
+
+              if (liveHotels.length >= 10) break;
+            }
+            if (liveHotels.length > 0) {
+              source = 'osm-travelpayouts';
+            }
+          }
         }
       }
     } catch {
-      // Fallback to lookupHotels or curated list
+      // Fall back gracefully if OSM/Overpass is busy
     }
   }
 
-  // Step 3: If cache returned empty, use lookupHotels matches if any
-  if (liveDeals.length === 0 && lookupHotels.length > 0) {
-    source = 'travelpayouts-lookup';
-    liveDeals = lookupHotels.map((h, i) => ({
-      id: `tpl-${h.id ?? i}`,
-      title: `Live Search • ${h.locationName ?? resolvedCityName}`,
-      hotelName: h.label ?? h.fullName ?? `Hotel in ${resolvedCityName}`,
-      destination: h.locationName ?? resolvedCityName,
-      duration: `${nights}N / ${nights + 1}D`,
-      pricePerNightPerRoom: 4200 + i * 400,
-      pricePerPerson: Math.round(((4200 + i * 400) * rooms * nights) / guests),
-      originalPricePerPerson: Math.round((((4200 + i * 400) * 1.2) * rooms * nights) / guests),
-      discountBadge: 'AFFILIATE DEAL',
-      maxGuestsPerRoom: 3,
-      minMembers: guests,
-      highlights: [
-        `Live match for "${searchCity}"`,
-        `Tap Book to view real-time prices for ${checkIn}`,
-      ],
-      url: buildAffiliateSearchUrl({
-        destination: h.locationName ?? resolvedCityName,
-        checkIn,
-        checkOut,
-        guests,
-        rooms,
-        marker,
-        hotelId: h.id,
-      }),
-    }));
-  }
+  const curatedMatches = FALLBACK_CURATED_DEALS.filter((d) => {
+    if (!q) return true;
+    const hay = `${d.destination} ${d.title} ${d.hotelName ?? ''}`.toLowerCase();
+    return hay.includes(q) || qTokens.some((tok) => hay.includes(tok));
+  });
 
   const baseList =
-    liveDeals.length > 0
-      ? liveDeals
-      : FALLBACK_CURATED_DEALS.filter((d) => {
-          if (!q) return true;
-          const hay = `${d.destination} ${d.title} ${d.hotelName ?? ''}`.toLowerCase();
-          return hay.includes(q) || qTokens.some((tok) => hay.includes(tok));
-        });
-
-  const finalList =
-    baseList.length > 0
-      ? baseList
-      : [
-          {
-            id: `tp-search-${Date.now()}`,
-            title: `Compare All Stays in ${searchCity}`,
-            hotelName: `${searchCity} Hotels & Resorts`,
-            destination: searchCity,
-            duration: `${nights}N / ${nights + 1}D`,
-            pricePerNightPerRoom: 4500,
-            pricePerPerson: Math.round((4500 * rooms * nights) / guests),
-            originalPricePerPerson: Math.round((5400 * rooms * nights) / guests),
-            discountBadge: 'LIVE SEARCH',
-            maxGuestsPerRoom: 3,
-            minMembers: guests,
-            highlights: [
-              `Search live rates for ${checkIn} to ${checkOut}`,
-              `${rooms} room(s) • ${guests} guest(s)`,
-            ],
-            url: buildAffiliateSearchUrl({
+    liveHotels.length > 0
+      ? liveHotels
+      : curatedMatches.length > 0
+        ? curatedMatches
+        : [
+            {
+              id: `tp-search-${Date.now()}`,
+              title: `Compare All Stays in ${searchCity}`,
+              hotelName: `${searchCity} Hotels & Resorts`,
               destination: searchCity,
-              checkIn,
-              checkOut,
-              guests,
-              rooms,
-              marker,
-            }),
-          },
-        ];
+              duration: `${nights}N / ${nights + 1}D`,
+              pricePerNightPerRoom: 4000,
+              pricePerPerson: Math.round((4000 * rooms * nights) / guests),
+              originalPricePerPerson: Math.round((4800 * rooms * nights) / guests),
+              discountBadge: 'AFFILIATE SEARCH',
+              maxGuestsPerRoom: 3,
+              minMembers: guests,
+              highlights: [
+                `Search live rates for ${checkIn} to ${checkOut}`,
+                `${rooms} room(s) • ${guests} guest(s)`,
+              ],
+              url: buildAffiliateSearchUrl({
+                destination: searchCity,
+                checkIn,
+                checkOut,
+                guests,
+                rooms,
+                marker,
+              }),
+            },
+          ];
 
-  const enriched = finalList.map((d) => {
+  const enriched = baseList.map((d) => {
     const roomRate = d.pricePerNightPerRoom || Math.round(d.pricePerPerson / 3);
     const estimatedStayTotal = roomRate * rooms * nights;
     const estimatedPerGuest = Math.round(estimatedStayTotal / guests);
@@ -356,7 +342,6 @@ dealsRoutes.get('/', async (c) => {
 
   return c.json({
     source,
-    hasToken: Boolean(tpToken),
     marker,
     query: { q: rawQuery, checkIn, checkOut, guests, rooms, nights },
     deals: enriched,
