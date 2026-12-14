@@ -114,11 +114,35 @@ function buildAffiliateSearchUrl(params: {
   return url.toString();
 }
 
-interface NominatimPlace {
-  lat?: string;
-  lon?: string;
-  name?: string;
-  display_name?: string;
+interface OpenMeteoGeoResponse {
+  results?: Array<{
+    name?: string;
+    latitude?: number;
+    longitude?: number;
+    country?: string;
+  }>;
+}
+
+interface PhotonFeature {
+  geometry?: {
+    coordinates?: number[];
+  };
+  properties?: {
+    osm_id?: number;
+    osm_key?: string;
+    osm_value?: string;
+    name?: string;
+    city?: string;
+    district?: string;
+    county?: string;
+    street?: string;
+    state?: string;
+    country?: string;
+  };
+}
+
+interface PhotonResponse {
+  features?: PhotonFeature[];
 }
 
 interface OverpassElement {
@@ -126,10 +150,85 @@ interface OverpassElement {
   tags?: Record<string, string>;
 }
 
-const OSM_HEADERS = {
-  'User-Agent': 'TripChit/1.0 (https://smventuretech.com)',
+interface FetchJsonResult<T> {
+  ok: boolean;
+  status: number;
+  data: T | null;
+}
+
+const HTTP_HEADERS = {
+  'User-Agent': 'TripChit/1.0 (+https://smventuretech.com)',
   Accept: 'application/json',
 };
+
+const TOURISM_HOTEL_VALUES = new Set(['hotel', 'resort', 'guest_house', 'hostel', 'motel', 'chalet', 'apartment']);
+const HOTEL_NAME_HINT = /\b(hotel|resort|resorts|villa|villas|inn|lodge|residency|retreat|palace|suites|homestay|hostel|guest\s*house)\b/i;
+
+async function fetchJsonWithTimeout<T>(
+  url: string,
+  init: RequestInit | undefined,
+  timeoutMs: number
+): Promise<FetchJsonResult<T>> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { ...(init ?? {}), signal: ctrl.signal });
+    if (!res.ok) return { ok: false, status: res.status, data: null };
+    const data = (await res.json()) as T;
+    return { ok: true, status: res.status, data };
+  } catch {
+    return { ok: false, status: 0, data: null };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function makeHotelDeal(params: {
+  id: string;
+  name: string;
+  resolvedCity: string;
+  area?: string;
+  tourismType?: string;
+  starsRaw?: string;
+  nights: number;
+  rooms: number;
+  guests: number;
+  checkIn: string;
+  checkOut: string;
+  marker: string;
+}): TripDeal {
+  const kind = formatTourismType(params.tourismType);
+  const stars = params.starsRaw ? `${params.starsRaw}★ ` : '';
+  const area = params.area || params.resolvedCity;
+  const nightly = estimateNightlyByType(params.tourismType, params.starsRaw);
+  const estTotal = nightly * params.rooms * params.nights;
+
+  return {
+    id: params.id,
+    title: `${stars}${kind} in ${area}`,
+    hotelName: params.name,
+    destination: params.resolvedCity,
+    duration: `${params.nights}N / ${params.nights + 1}D`,
+    pricePerNightPerRoom: nightly,
+    pricePerPerson: Math.round(estTotal / params.guests),
+    originalPricePerPerson: Math.round((estTotal * 1.15) / params.guests),
+    discountBadge: `${stars}${kind.toUpperCase()}`,
+    maxGuestsPerRoom: 3,
+    minMembers: params.guests,
+    highlights: [
+      `Check live rates for ${params.checkIn} to ${params.checkOut}`,
+      `${params.rooms} room(s) • ${params.guests} guest(s) (est. budget)`,
+    ],
+    url: buildAffiliateSearchUrl({
+      destination: `${params.name}, ${params.resolvedCity}`,
+      checkIn: params.checkIn,
+      checkOut: params.checkOut,
+      guests: params.guests,
+      rooms: params.rooms,
+      marker: params.marker,
+    }),
+  };
+}
 
 function formatTourismType(raw?: string): string {
   switch (raw) {
@@ -139,6 +238,8 @@ function formatTourismType(raw?: string): string {
       return 'Guest House';
     case 'hostel':
       return 'Hostel';
+    case 'motel':
+      return 'Motel';
     default:
       return 'Hotel';
   }
@@ -183,98 +284,154 @@ dealsRoutes.get('/', async (c) => {
   let liveHotels: TripDeal[] = [];
   let source = 'curated-affiliate';
   let resolvedCity = searchCity;
+  const debug: Record<string, unknown> = { searchCity };
 
-  // Free-tier live hotel directory via OpenStreetMap Nominatim + Overpass
+  // Free-tier live hotel directory via Open-Meteo Geocoding + Photon Komoot (+ Overpass Kumi fallback)
   if (rawQuery.length >= 2) {
-    try {
-      const nomCtrl = new AbortController();
-      const nomTimer = setTimeout(() => nomCtrl.abort(), 3500);
-      const nomUrl = new URL('https://nominatim.openstreetmap.org/search');
-      nomUrl.searchParams.set('q', searchCity);
-      nomUrl.searchParams.set('format', 'jsonv2');
-      nomUrl.searchParams.set('limit', '1');
+    let lat: number | undefined;
+    let lon: number | undefined;
 
-      const nomRes = await fetch(nomUrl.toString(), {
-        signal: nomCtrl.signal,
-        headers: OSM_HEADERS,
-      });
-      clearTimeout(nomTimer);
+    const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(searchCity)}&count=1&language=en&format=json`;
+    const geoRes = await fetchJsonWithTimeout<OpenMeteoGeoResponse>(geoUrl, { headers: HTTP_HEADERS }, 3500);
+    debug.openMeteoStatus = geoRes.status;
+    const firstPlace = geoRes.data?.results?.[0];
+    if (typeof firstPlace?.latitude === 'number' && typeof firstPlace?.longitude === 'number') {
+      lat = firstPlace.latitude;
+      lon = firstPlace.longitude;
+      resolvedCity = firstPlace.name || searchCity;
+    } else {
+      const photonGeoUrl = `https://photon.komoot.io/api?q=${encodeURIComponent(searchCity)}&limit=1&lang=en`;
+      const photonGeoRes = await fetchJsonWithTimeout<PhotonResponse>(photonGeoUrl, { headers: HTTP_HEADERS }, 3500);
+      debug.photonGeoStatus = photonGeoRes.status;
+      const feat = photonGeoRes.data?.features?.[0];
+      const coords = feat?.geometry?.coordinates;
+      if (coords && coords.length >= 2) {
+        lon = coords[0];
+        lat = coords[1];
+        resolvedCity = feat?.properties?.name || feat?.properties?.city || searchCity;
+      }
+    }
 
-      if (nomRes.ok) {
-        const places = (await nomRes.json()) as NominatimPlace[];
-        const place = places[0];
-        if (place?.lat && place?.lon) {
-          resolvedCity = place.name || searchCity;
-          const ovQuery = `[out:json][timeout:6];(node["tourism"~"hotel|resort|guest_house|hostel"]["name"](around:18000,${place.lat},${place.lon});way["tourism"~"hotel|resort|guest_house|hostel"]["name"](around:18000,${place.lat},${place.lon}););out center 12;`;
-          const ovCtrl = new AbortController();
-          const ovTimer = setTimeout(() => ovCtrl.abort(), 5000);
-          const ovRes = await fetch('https://overpass-api.de/api/interpreter', {
+    debug.resolvedCity = resolvedCity;
+    debug.lat = lat;
+    debug.lon = lon;
+
+    const seen = new Set<string>();
+    const addDeal = (deal: TripDeal) => {
+      const key = deal.hotelName.toLowerCase();
+      if (!deal.hotelName || seen.has(key) || liveHotels.length >= 12) return;
+      seen.add(key);
+      liveHotels.push(deal);
+    };
+
+    if (typeof lat === 'number' && typeof lon === 'number') {
+      const revUrl =
+        `https://photon.komoot.io/reverse?lat=${lat}&lon=${lon}&radius=30&limit=15&lang=en` +
+        '&osm_tag=tourism:hotel&osm_tag=tourism:resort&osm_tag=tourism:guest_house&osm_tag=tourism:hostel';
+      const textUrl =
+        `https://photon.komoot.io/api?q=${encodeURIComponent(`hotel ${searchCity}`)}` +
+        `&lat=${lat}&lon=${lon}&limit=12&lang=en`;
+
+      const [revRes, textRes] = await Promise.all([
+        fetchJsonWithTimeout<PhotonResponse>(revUrl, { headers: HTTP_HEADERS }, 4000),
+        fetchJsonWithTimeout<PhotonResponse>(textUrl, { headers: HTTP_HEADERS }, 4000),
+      ]);
+      debug.photonRevStatus = revRes.status;
+      debug.photonTextStatus = textRes.status;
+
+      for (const f of revRes.data?.features ?? []) {
+        const p = f.properties ?? {};
+        const name = (p.name ?? '').trim();
+        if (!name) continue;
+        addDeal(
+          makeHotelDeal({
+            id: `ph-rev-${p.osm_id ?? seen.size + 1}`,
+            name,
+            resolvedCity,
+            area: p.city || p.district || p.street || p.county || resolvedCity,
+            tourismType: p.osm_value,
+            nights,
+            rooms,
+            guests,
+            checkIn,
+            checkOut,
+            marker,
+          })
+        );
+      }
+
+      for (const f of textRes.data?.features ?? []) {
+        const p = f.properties ?? {};
+        const name = (p.name ?? '').trim();
+        if (!name) continue;
+        const isStay =
+          (p.osm_key === 'tourism' && TOURISM_HOTEL_VALUES.has(p.osm_value ?? '')) ||
+          HOTEL_NAME_HINT.test(name);
+        if (!isStay) continue;
+        addDeal(
+          makeHotelDeal({
+            id: `ph-txt-${p.osm_id ?? seen.size + 1}`,
+            name,
+            resolvedCity,
+            area: p.city || p.district || p.street || p.county || resolvedCity,
+            tourismType: TOURISM_HOTEL_VALUES.has(p.osm_value ?? '') ? p.osm_value : 'hotel',
+            nights,
+            rooms,
+            guests,
+            checkIn,
+            checkOut,
+            marker,
+          })
+        );
+      }
+
+      if (liveHotels.length > 0) {
+        source = 'photon-travelpayouts';
+      } else {
+        const ovQuery = `[out:json][timeout:6];(node["tourism"~"hotel|resort|guest_house|hostel"]["name"](around:18000,${lat},${lon});way["tourism"~"hotel|resort|guest_house|hostel"]["name"](around:18000,${lat},${lon}););out center 12;`;
+        const kumiRes = await fetchJsonWithTimeout<{ elements?: OverpassElement[] }>(
+          'https://overpass.kumi.systems/api/interpreter',
+          {
             method: 'POST',
-            signal: ovCtrl.signal,
             headers: {
-              ...OSM_HEADERS,
+              ...HTTP_HEADERS,
               'Content-Type': 'application/x-www-form-urlencoded',
             },
             body: `data=${encodeURIComponent(ovQuery)}`,
-          });
-          clearTimeout(ovTimer);
+          },
+          5000
+        );
+        debug.kumiStatus = kumiRes.status;
 
-          if (ovRes.ok) {
-            const ovBody = (await ovRes.json()) as { elements?: OverpassElement[] };
-            const seen = new Set<string>();
-            const elements = ovBody.elements ?? [];
-            for (const el of elements) {
-              const tags = el.tags ?? {};
-              const name = (tags.name ?? '').trim();
-              if (!name) continue;
-              const key = name.toLowerCase();
-              if (seen.has(key)) continue;
-              seen.add(key);
-
-              const kind = formatTourismType(tags.tourism);
-              const stars = tags.stars ? `${tags.stars}★ ` : '';
-              const area = tags['addr:city'] || tags['addr:suburb'] || tags['addr:street'] || resolvedCity;
-              const nightly = estimateNightlyByType(tags.tourism, tags.stars);
-              const estTotal = nightly * rooms * nights;
-
-              liveHotels.push({
-                id: `osm-${el.id ?? seen.size}`,
-                title: `${stars}${kind} in ${area}`,
-                hotelName: name,
-                destination: resolvedCity,
-                duration: `${nights}N / ${nights + 1}D`,
-                pricePerNightPerRoom: nightly,
-                pricePerPerson: Math.round(estTotal / guests),
-                originalPricePerPerson: Math.round((estTotal * 1.15) / guests),
-                discountBadge: `${stars}${kind.toUpperCase()}`,
-                maxGuestsPerRoom: 3,
-                minMembers: guests,
-                highlights: [
-                  `Check live rates for ${checkIn} to ${checkOut}`,
-                  `${rooms} room(s) • ${guests} guest(s) (est. budget)`,
-                ],
-                url: buildAffiliateSearchUrl({
-                  destination: `${name}, ${resolvedCity}`,
-                  checkIn,
-                  checkOut,
-                  guests,
-                  rooms,
-                  marker,
-                }),
-              });
-
-              if (liveHotels.length >= 10) break;
-            }
-            if (liveHotels.length > 0) {
-              source = 'osm-travelpayouts';
-            }
-          }
+        for (const el of kumiRes.data?.elements ?? []) {
+          const tags = el.tags ?? {};
+          const name = (tags.name ?? '').trim();
+          if (!name) continue;
+          addDeal(
+            makeHotelDeal({
+              id: `osm-${el.id ?? seen.size + 1}`,
+              name,
+              resolvedCity,
+              area: tags['addr:city'] || tags['addr:suburb'] || tags['addr:street'] || resolvedCity,
+              tourismType: tags.tourism,
+              starsRaw: tags.stars,
+              nights,
+              rooms,
+              guests,
+              checkIn,
+              checkOut,
+              marker,
+            })
+          );
+        }
+        if (liveHotels.length > 0) {
+          source = 'overpass-travelpayouts';
         }
       }
-    } catch {
-      // Fall back gracefully if OSM/Overpass is busy
     }
   }
+
+  debug.liveCount = liveHotels.length;
 
   const curatedMatches = FALLBACK_CURATED_DEALS.filter((d) => {
     if (!q) return true;
@@ -282,38 +439,68 @@ dealsRoutes.get('/', async (c) => {
     return hay.includes(q) || qTokens.some((tok) => hay.includes(tok));
   });
 
+  const citySearchTiers: TripDeal[] =
+    rawQuery.length >= 2
+      ? [
+          {
+            id: `tp-all-${searchCity.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+            title: `Resorts & Top-Rated Stays in ${resolvedCity}`,
+            hotelName: `${resolvedCity} Resorts & Boutique Hotels`,
+            destination: resolvedCity,
+            duration: `${nights}N / ${nights + 1}D`,
+            pricePerNightPerRoom: 4500,
+            pricePerPerson: Math.round((4500 * rooms * nights) / guests),
+            originalPricePerPerson: Math.round((5400 * rooms * nights) / guests),
+            discountBadge: 'LIVE RATES',
+            maxGuestsPerRoom: 3,
+            minMembers: guests,
+            highlights: [
+              `Search live rates for ${checkIn} to ${checkOut}`,
+              `${rooms} room(s) • ${guests} guest(s) (est. budget)`,
+            ],
+            url: buildAffiliateSearchUrl({
+              destination: `${resolvedCity} resorts`,
+              checkIn,
+              checkOut,
+              guests,
+              rooms,
+              marker,
+            }),
+          },
+          {
+            id: `tp-villas-${searchCity.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+            title: `Group Villas & Homestays in ${resolvedCity}`,
+            hotelName: `${resolvedCity} Group Villas & Homestays`,
+            destination: resolvedCity,
+            duration: `${nights}N / ${nights + 1}D`,
+            pricePerNightPerRoom: 3200,
+            pricePerPerson: Math.round((3200 * rooms * nights) / guests),
+            originalPricePerPerson: Math.round((3900 * rooms * nights) / guests),
+            discountBadge: 'GROUP STAYS',
+            maxGuestsPerRoom: 4,
+            minMembers: guests,
+            highlights: [
+              `Compare group stays for ${checkIn} to ${checkOut}`,
+              `${rooms} room(s) • ${guests} guest(s) (est. budget)`,
+            ],
+            url: buildAffiliateSearchUrl({
+              destination: resolvedCity,
+              checkIn,
+              checkOut,
+              guests,
+              rooms,
+              marker,
+            }),
+          },
+        ]
+      : [];
+
   const baseList =
     liveHotels.length > 0
       ? liveHotels
       : curatedMatches.length > 0
-        ? curatedMatches
-        : [
-            {
-              id: `tp-search-${Date.now()}`,
-              title: `Compare All Stays in ${searchCity}`,
-              hotelName: `${searchCity} Hotels & Resorts`,
-              destination: searchCity,
-              duration: `${nights}N / ${nights + 1}D`,
-              pricePerNightPerRoom: 4000,
-              pricePerPerson: Math.round((4000 * rooms * nights) / guests),
-              originalPricePerPerson: Math.round((4800 * rooms * nights) / guests),
-              discountBadge: 'AFFILIATE SEARCH',
-              maxGuestsPerRoom: 3,
-              minMembers: guests,
-              highlights: [
-                `Search live rates for ${checkIn} to ${checkOut}`,
-                `${rooms} room(s) • ${guests} guest(s)`,
-              ],
-              url: buildAffiliateSearchUrl({
-                destination: searchCity,
-                checkIn,
-                checkOut,
-                guests,
-                rooms,
-                marker,
-              }),
-            },
-          ];
+        ? [...curatedMatches, ...citySearchTiers]
+        : citySearchTiers;
 
   const enriched = baseList.map((d) => {
     const roomRate = d.pricePerNightPerRoom || Math.round(d.pricePerPerson / 3);
@@ -343,6 +530,7 @@ dealsRoutes.get('/', async (c) => {
   return c.json({
     source,
     marker,
+    debug,
     query: { q: rawQuery, checkIn, checkOut, guests, rooms, nights },
     deals: enriched,
   });
